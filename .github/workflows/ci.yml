@@ -2,11 +2,14 @@ name: CI
 
 on:
   push:
+    branches-ignore: [flakestat-data]
   pull_request:
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # flakestat pushes test history to the flakestat-data branch
     strategy:
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13"]
@@ -16,4 +19,10 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[test]"
-      - run: pytest -q
+      - run: pytest -q --junitxml=reports/junit.xml
+      # dogfooding: record our own test results with the action in this repository
+      - uses: ./
+        if: always() && github.event_name == 'push'
+        with:
+          junit: reports/*.xml
+          env: py${{ matrix.python-version }}

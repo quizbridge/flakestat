@@ -1,0 +1,21 @@
+name: Bug report
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Command you ran, what you expected, what you got (paste the error).
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: Minimal input
+      description: The smallest file that shows the problem. Remove personal data first.
+  - type: input
+    id: version
+    attributes:
+      label: Version and Python
+      placeholder: "e.g. main @ abc1234, Python 3.12"

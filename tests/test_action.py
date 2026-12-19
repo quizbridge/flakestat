@@ -36,8 +36,11 @@ def record(tmp_path, remote, bin_dir, junit, run_id, attempt, sha="c0ffee", env=
     runner = tmp_path / f"runner-{run_id}-{attempt}"
     runner.mkdir(parents=True)
     summary = runner / "summary.md"
+    # start from a clean slate: when this suite itself runs in GitHub Actions, the runner's
+    # GITHUB_*/RUNNER_* variables (e.g. GITHUB_EVENT_NAME=pull_request) must not leak in
+    base = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "RUNNER_", "FS_"))}
     environ = {
-        **os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        **base, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "GITHUB_EVENT_NAME": "push",
         "FS_JUNIT": str(junit), "FS_ENV": env, "FS_BRANCH": "flakestat-data", "FS_FAIL_ON_FLAKY": fail,
         "FS_TOKEN": "", "FS_REMOTE": str(remote), "GITHUB_REPOSITORY": "o/r", "GITHUB_SHA": sha,
         "GITHUB_RUN_ID": str(run_id), "GITHUB_RUN_ATTEMPT": str(attempt), "RUNNER_TEMP": str(runner),
@@ -83,6 +86,14 @@ def test_parallel_matrix_jobs_both_land(tmp_path, remote, bin_dir):
     assert [p.returncode for p in procs] == [0, 0, 0, 0], [p.stderr for p in procs]
     assert branch_files(remote) == [f"history/{e}/{r}.jsonl" for e, r in
                                     [("a", "6-1"), ("b", "6-1"), ("c", "6-1"), ("d", "6-1"), ("seed", "5-1")]]
+
+
+def test_runner_environment_does_not_leak_into_tests(tmp_path, remote, bin_dir, monkeypatch):
+    # regression: on a pull_request CI run these tests inherited GITHUB_EVENT_NAME and stopped recording
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("FS_RECORD", "false")
+    assert record(tmp_path, remote, bin_dir, FIXTURE, 9, 1)[0].returncode == 0
+    assert branch_files(remote) == ["history/linux/9-1.jsonl"]
 
 
 def test_environment_label_is_sanitised_and_kept_apart(tmp_path, remote, bin_dir):

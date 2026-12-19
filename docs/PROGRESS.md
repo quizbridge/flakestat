@@ -16,6 +16,7 @@ Done:
 - Comment errors (e.g. missing pull-requests: write) only warn.
 - Tests: wording and ordering, comment update vs create with paging, full PR run of the script against a fake GitHub API (nothing pushed, comment posted). 22 tests.
 - Our CI comments from the py3.12 job only, so matrix jobs don't race on the comment.
+- Dogfooding caught a real bug on the first PR run: the action tests inherited the runner's `GITHUB_EVENT_NAME=pull_request` and stopped recording (and flakestat's own comment correctly called the 4 failures "new"). Tests now start from an environment without `GITHUB_*` / `RUNNER_*` / `FS_*`; regression test added. 23 tests.
 
 ## 2026-12-19 — GitHub Action (branch `github-action`)
 

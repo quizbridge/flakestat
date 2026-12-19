@@ -1,0 +1,82 @@
+import argparse
+import json
+import sys
+
+from flakestat.analysis import analyse, red_build_probability
+from flakestat.junit import read_junit
+
+LABELS = {"proven_flaky": "flaky (proven)", "suspected_flaky": "flaky (suspected)",
+          "failing": "failing", "passing": "passing"}
+
+
+def load_history(path):
+    with open(path, encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def markdown(reports, show_passing=False):
+    shown = [r for r in reports if show_passing or r.verdict != "passing"]
+    red = red_build_probability(reports)
+    flaky = sum(r.verdict in ("proven_flaky", "suspected_flaky") for r in reports)
+    lines = [
+        "# flakestat report", "",
+        f"{len(reports)} tests, {flaky} flaky. "
+        f"Chance that a run with no real bug still goes red because of flaky tests: **{red:.1%}** "
+        "(assumes flakes are independent).", "",
+    ]
+    if not shown:
+        return "\n".join(lines + ["No flaky or failing tests found."]) + "\n"
+    lines += ["| Test | Verdict | Runs | Failures | Flake rate (95% CI) | Evidence |",
+              "|---|---|---:|---:|---|---|"]
+    for r in shown:
+        lo, hi = r.interval
+        rate = f"{r.flake_rate:.1%} ({lo:.1%}–{hi:.1%})" if r.flake_runs else "–"
+        evidence = "; ".join(r.evidence[:3]) + (f"; +{len(r.evidence) - 3} more" if len(r.evidence) > 3 else "")
+        lines.append(f"| `{r.test}` | {LABELS[r.verdict]} | {r.runs} | {r.failures} | {rate} | {evidence} |")
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="flakestat", description="Find flaky tests in CI history.")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    ing = sub.add_parser("ingest", help="append JUnit XML results of one CI run to a history file")
+    ing.add_argument("reports", nargs="+", help="JUnit XML files")
+    ing.add_argument("--history", required=True, help="JSON Lines history file (created if missing)")
+    ing.add_argument("--commit", required=True)
+    ing.add_argument("--run", required=True, help="CI run id (e.g. GITHUB_RUN_ID-GITHUB_RUN_ATTEMPT)")
+    ing.add_argument("--env", default="", help="job / matrix label, e.g. ubuntu-py3.12")
+
+    ana = sub.add_parser("analyze", help="classify tests in a history file")
+    ana.add_argument("history")
+    ana.add_argument("--format", choices=["md", "json"], default="md")
+    ana.add_argument("--all", action="store_true", help="also list passing tests")
+    ana.add_argument("--fail-on-flaky", action="store_true", help="exit 1 if any test is proven flaky")
+
+    args = parser.parse_args(argv)
+    if args.command == "ingest":
+        n = 0
+        with open(args.history, "a", encoding="utf-8") as out:
+            for path in args.reports:
+                for rec in read_junit(path, args.commit, args.run, args.env):
+                    out.write(json.dumps(rec) + "\n")
+                    n += 1
+        print(f"{args.history}: +{n} results")
+        return 0
+
+    try:
+        reports = analyse(load_history(args.history))
+    except (OSError, ValueError, KeyError) as e:
+        print(f"{args.history}: {e}", file=sys.stderr)
+        return 1
+    if args.format == "json":
+        print(json.dumps({"red_build_probability": round(red_build_probability(reports), 4),
+                          "tests": [r.to_dict() for r in reports
+                                    if args.all or r.verdict != "passing"]}, indent=2))
+    else:
+        print(markdown(reports, args.all), end="")
+    return 1 if args.fail_on_flaky and any(r.verdict == "proven_flaky" for r in reports) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

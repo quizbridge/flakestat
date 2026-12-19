@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written for flakestat tests in the JUnit format pytest writes. -->
+<testsuites>
+  <testsuite name="pytest" tests="4" failures="1" errors="0" skipped="1">
+    <testcase classname="tests.test_api" name="test_login" time="0.01"/>
+    <testcase classname="tests.test_api" name="test_timeout" time="2.10">
+      <failure message="TimeoutError">network timed out</failure>
+    </testcase>
+    <testcase classname="tests.test_api" name="test_windows_only" time="0.00">
+      <skipped message="not on linux"/>
+    </testcase>
+    <testcase classname="tests.test_db" name="test_migrate" time="0.40"/>
+  </testsuite>
+</testsuites>

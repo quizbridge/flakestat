@@ -5,7 +5,7 @@ Thanks for helping! Bug reports, real-world files that break flakestat, and pull
 ## Set up
 
 ```bash
-git clone https://github.com/quizbridge/flakestat
+git clone https://github.com/tarisoy/flakestat
 cd flakestat
 pip install -e ".[test]"
 pytest -q

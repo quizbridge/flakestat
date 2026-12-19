@@ -8,6 +8,10 @@ Working notes so any session can pick up where the last one stopped. Newest firs
 - Repository starts **private**; the owner makes it public when v0.1 is ready.
 - Feature work happens on branches. Merging to `main`, releases, PyPI and replies to issues need the owner's yes.
 
+## 2026-12-20 — account renamed to `tarisoy`
+
+- Owner renamed the GitHub account from `quizbridge` to `tarisoy`; the project now lives at `tarisoy/flakestat`. Old URLs redirect, but the old name is free for others to take, so all links were updated: README (badge, `uses: tarisoy/flakestat@main`, install line), CONTRIBUTING, SECURITY, `project.urls`, and the release workflow comment.
+
 ## 2026-12-20 — Open-source readiness (branch `oss-readiness`)
 
 - Repository is public. Added CONTRIBUTING, SECURITY, CHANGELOG, issue and PR templates, Dependabot (actions + pip), README badges and install-from-GitHub instructions.

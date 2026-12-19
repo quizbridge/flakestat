@@ -8,6 +8,12 @@ Working notes so any session can pick up where the last one stopped. Newest firs
 - Repository starts **private**; the owner makes it public when v0.1 is ready.
 - Feature work happens on branches. Merging to `main`, releases, PyPI and replies to issues need the owner's yes.
 
+## 2026-12-20 — Open-source readiness (branch `oss-readiness`)
+
+- Repository is public. Added CONTRIBUTING, SECURITY, CHANGELOG, issue and PR templates, Dependabot (actions + pip), README badges and install-from-GitHub instructions.
+- `release.yml`: builds sdist + wheel and publishes to PyPI with trusted publishing, only when a `v*` tag is pushed. Not run yet: needs the owner to register the project on PyPI (pending publisher) and approve the first tag.
+- Owner to set in repository settings: description, topics, private vulnerability reporting.
+
 ## 2026-12-19 — Backfill hardening and real-API check (branch `upload-junit`)
 
 Done:

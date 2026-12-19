@@ -1,8 +1,10 @@
 # flakestat
 
+[![CI](https://github.com/quizbridge/flakestat/actions/workflows/ci.yml/badge.svg)](https://github.com/quizbridge/flakestat/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![Python 3.10–3.13](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue)
+
 Find the flaky tests in your CI history — with evidence and confidence intervals, not guesswork.
 
-> Status: early development (v0.0.1). CLI and GitHub Action work; not yet published. See [docs/PROGRESS.md](docs/PROGRESS.md).
+> Status: early development (0.0.x). CLI and GitHub Action work and are tested; not on PyPI yet — install from GitHub. Feedback and real-world CI data are very welcome. See [docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## Why
 
@@ -54,7 +56,7 @@ Re-running a failed job is what turns a suspicion into proof: if the rerun of th
 ## Command line
 
 ```bash
-pip install -e .
+pip install git+https://github.com/quizbridge/flakestat
 
 # after each CI run (or rerun), append its JUnit XML results
 flakestat ingest reports/*.xml --history history.jsonl \
@@ -79,6 +81,10 @@ Example report:
 | Test | Verdict | Runs | Failures | Flake rate (95% CI) | Evidence |
 |---|---|---:|---:|---|---|
 | `tests.test_api::test_timeout` | flaky (proven) | 2 | 1 | 50.0% (9.5%–90.5%) | abc123: 1 pass, 1 fail |
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md).
 
 ## License
 

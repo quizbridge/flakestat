@@ -37,6 +37,7 @@ def github():
         10: [{"name": "junit-linux", "expired": True, "archive_download_url": "/dl/10"}],
     }
     blobs = {"/blob/30.zip": zipped(GREEN), "/blob/20.zip": zipped(FIXTURE)}
+    state["blobs"] = blobs
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -111,3 +112,20 @@ def test_backfill_env_override(github, tmp_path, monkeypatch, capsys):
     first = json.loads((out / "ubuntu___py3.12" / "20-1.jsonl").read_text().splitlines()[0])
     assert first == {"test": "tests.test_api::test_login", "commit": "abc", "run": "20-1",
                      "env": "ubuntu / py3.12", "outcome": "pass"}
+
+
+def test_failed_downloads_are_reported_and_the_rest_kept(github, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GITHUB_API_URL", github["base"])
+    del github["blobs"]["/blob/30.zip"]  # storage answers 404 for one artifact
+    out = tmp_path / "h"
+    assert main(["backfill", "--repo", "o/r", "--out", str(out)]) == 1
+    captured = capsys.readouterr()
+    assert "1 run file(s) written from 3 run(s), 1 artifact(s) failed" in captured.out
+    assert "warning: run 30 artifact junit-linux" in captured.err
+    assert [p.name for p in out.rglob("*.jsonl")] == ["20-1.jsonl"]
+
+
+def test_unreachable_api_is_a_clean_error(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GITHUB_API_URL", "http://127.0.0.1:9")
+    assert main(["backfill", "--repo", "o/r", "--out", str(tmp_path)]) == 1
+    assert "GitHub API error" in capsys.readouterr().err

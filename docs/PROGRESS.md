@@ -8,6 +8,14 @@ Working notes so any session can pick up where the last one stopped. Newest firs
 - Repository starts **private**; the owner makes it public when v0.1 is ready.
 - Feature work happens on branches. Merging to `main`, releases, PyPI and replies to issues need the owner's yes.
 
+## 2026-12-19 — Backfill hardening and real-API check (branch `upload-junit`)
+
+Done:
+- CI uploads `junit-py<version>` artifacts (30 days), so our own history can be backfilled.
+- Tried `backfill` from the agent's sandbox against the real API: run listing, auth and the artifact redirect worked; the download itself was blocked by the sandbox's network rules (Azure blob host), and the command crashed with a traceback. Now: per-artifact download/parse errors are collected, reported as warnings, the rest is still written, exit code 1; an unreachable API is a one-line error.
+- New workflow `backfill-check.yml`: on push, runs `flakestat backfill` on this repository's own artifacts inside GitHub Actions (where the storage host is reachable) and fails unless history was written and analysed.
+- 29 tests.
+
 ## 2026-12-19 — Backfill from past runs (branch `backfill`)
 
 Done:
@@ -17,7 +25,7 @@ Done:
 
 Known gaps:
 - Uses the run's latest `run_attempt` for all its artifacts: the artifacts API does not say which attempt uploaded an artifact, so reruns inside one run are not told apart. Separate runs of the same commit still prove flakiness.
-- Not yet run against the real GitHub API.
+- (Real-API check: see `backfill-check.yml`.)
 
 ## 2026-12-19 — History pruning (branch `prune-history`)
 
@@ -59,6 +67,6 @@ Done:
 - 11 tests, incl. a 3000-run simulation recovering a 10% flake rate.
 
 Next:
-1. Run backfill on a real public project with JUnit artifacts.
+1. Run backfill on a real public project with JUnit artifacts (needs a token / network the agent sandbox does not have).
 2. Try on real open-source projects' CI data; report findings to them as issues (with the owner's approval).
 3. Make the repository public; first release to PyPI.

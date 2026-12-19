@@ -8,6 +8,17 @@ Working notes so any session can pick up where the last one stopped. Newest firs
 - Repository starts **private**; the owner makes it public when v0.1 is ready.
 - Feature work happens on branches. Merging to `main`, releases, PyPI and replies to issues need the owner's yes.
 
+## 2026-12-19 — Backfill from past runs (branch `backfill`)
+
+Done:
+- `flakestat backfill --repo o/r --out DIR`: lists completed runs (optionally per workflow / branch, up to `--max-runs`), downloads artifacts whose name matches `--artifact` (default `junit|test`), reads every `.xml` inside, writes `DIR/<env>/<run>-<attempt>.jsonl` (same layout as the action, so the result can be pushed to the data branch). Expired artifacts and existing files are skipped.
+- The token is sent with `add_unredirected_header`, so it is not forwarded when artifact downloads redirect to blob storage (test checks this).
+- Tests use a fake GitHub API with a 302 redirect. 27 tests.
+
+Known gaps:
+- Uses the run's latest `run_attempt` for all its artifacts: the artifacts API does not say which attempt uploaded an artifact, so reruns inside one run are not told apart. Separate runs of the same commit still prove flakiness.
+- Not yet run against the real GitHub API.
+
 ## 2026-12-19 — History pruning (branch `prune-history`)
 
 Done:
@@ -48,6 +59,6 @@ Done:
 - 11 tests, incl. a 3000-run simulation recovering a 10% flake rate.
 
 Next:
-1. Fetch history from past GitHub Actions runs (JUnit artifacts) to bootstrap.
+1. Run backfill on a real public project with JUnit artifacts.
 2. Try on real open-source projects' CI data; report findings to them as issues (with the owner's approval).
 3. Make the repository public; first release to PyPI.

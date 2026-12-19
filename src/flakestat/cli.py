@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from flakestat.analysis import analyse, red_build_probability
+from flakestat.backfill import backfill
 from flakestat.junit import read_junit
 from flakestat.pr import explain_failures, upsert_comment
 
@@ -86,6 +87,15 @@ def main(argv=None):
     prn.add_argument("directory", help="history directory with one folder per environment")
     prn.add_argument("--keep-runs", type=int, required=True, help="runs to keep per environment")
 
+    bf = sub.add_parser("backfill", help="build history from past GitHub Actions runs' JUnit artifacts")
+    bf.add_argument("--repo", required=True, help="owner/name")
+    bf.add_argument("--out", required=True, help="history directory to write into (e.g. history/)")
+    bf.add_argument("--artifact", default=r"junit|test", help="regex for artifact names (default: junit|test)")
+    bf.add_argument("--env", help="one environment label for all artifacts (default: the artifact name)")
+    bf.add_argument("--workflow", help="workflow file name or id, e.g. ci.yml")
+    bf.add_argument("--branch", help="only runs on this branch")
+    bf.add_argument("--max-runs", type=int, default=100)
+
     prc = sub.add_parser("pr-comment", help="explain this run's failures using the recorded history")
     prc.add_argument("--history", nargs="+", required=True, help="history files or directories")
     prc.add_argument("--current", required=True, help="history file with only this run's results")
@@ -97,6 +107,12 @@ def main(argv=None):
     if args.command == "prune":
         removed = prune(Path(args.directory), args.keep_runs)
         print(f"{args.directory}: removed {removed} old run file(s)")
+        return 0
+    if args.command == "backfill":
+        token = os.environ.get("FLAKESTAT_TOKEN") or os.environ.get("GITHUB_TOKEN")
+        written, looked = backfill(os.environ.get("GITHUB_API_URL", "https://api.github.com"), args.repo, token,
+                                   args.out, args.artifact, args.env, args.workflow, args.branch, args.max_runs)
+        print(f"{args.out}: {written} run file(s) written from {looked} run(s)")
         return 0
     if args.command == "pr-comment":
         body = explain_failures(load_history(args.history), load_history([args.current]))

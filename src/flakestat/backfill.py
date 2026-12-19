@@ -1,0 +1,74 @@
+"""Build history from past GitHub Actions runs that uploaded JUnit XML as artifacts."""
+import io
+import json
+import re
+import urllib.request
+import zipfile
+from pathlib import Path
+
+from flakestat.junit import read_junit
+
+
+def _safe(label):
+    return re.sub(r"[^A-Za-z0-9._-]", "_", label) or "default"
+
+
+def _open(url, token):
+    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
+                                               "X-GitHub-Api-Version": "2022-11-28"})
+    if token:
+        # unredirected: artifact downloads redirect to blob storage, which must not get the token
+        req.add_unredirected_header("Authorization", f"Bearer {token}")
+    return urllib.request.urlopen(req, timeout=60)
+
+
+def _json(url, token):
+    with _open(url, token) as resp:
+        return json.loads(resp.read())
+
+
+def runs(api, repo, token, workflow=None, branch=None, max_runs=100):
+    base = f"{api}/repos/{repo}/actions/" + (f"workflows/{workflow}/runs" if workflow else "runs")
+    query = "status=completed&per_page=100" + (f"&branch={urllib.request.quote(branch)}" if branch else "")
+    page, found = 1, []
+    while len(found) < max_runs:
+        batch = _json(f"{base}?{query}&page={page}", token).get("workflow_runs", [])
+        found += batch
+        if len(batch) < 100:
+            break
+        page += 1
+    return found[:max_runs]
+
+
+def backfill(api, repo, token, out, artifact_pattern=r"junit|test", env=None,
+             workflow=None, branch=None, max_runs=100):
+    """Write out/<env>/<run>-<attempt>.jsonl for every matching artifact; skip files that exist.
+
+    Returns (files written, runs looked at).
+    """
+    pattern = re.compile(artifact_pattern, re.I)
+    written = 0
+    found = runs(api, repo, token, workflow, branch, max_runs)
+    for run in reversed(found):  # oldest first
+        run_id = f"{run['id']}-{run.get('run_attempt', 1)}"
+        listing = _json(f"{api}/repos/{repo}/actions/runs/{run['id']}/artifacts?per_page=100", token)
+        for art in listing.get("artifacts", []):
+            if art.get("expired") or not pattern.search(art["name"]):
+                continue
+            label = env if env is not None else art["name"]
+            target = Path(out) / _safe(label) / f"{run_id}.jsonl"
+            if target.exists():
+                continue
+            with _open(art["archive_download_url"], token) as resp:
+                archive = zipfile.ZipFile(io.BytesIO(resp.read()))
+            records = []
+            for name in sorted(archive.namelist()):
+                if name.lower().endswith(".xml"):
+                    with archive.open(name) as f:
+                        records += read_junit(f, run["head_sha"], run_id, label)
+            if not records:
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+            written += 1
+    return written, len(found)

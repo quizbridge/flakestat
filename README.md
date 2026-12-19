@@ -65,7 +65,12 @@ flakestat analyze history.jsonl              # Markdown table
 flakestat analyze history.jsonl --format json
 flakestat analyze history.jsonl --fail-on-flaky   # exit 1 if any test is proven flaky
 flakestat prune history/ --keep-runs 1000         # keep the newest runs per environment folder
+
+# start with data: read JUnit XML artifacts from past GitHub Actions runs
+FLAKESTAT_TOKEN=... flakestat backfill --repo owner/name --out history/ --artifact 'junit' --max-runs 200
 ```
+
+`backfill` uses each artifact's name as the environment label (or `--env`), skips expired artifacts and files it already wrote, and never sends the token to the storage host that artifact downloads redirect to.
 
 Any test runner that writes JUnit XML works (pytest `--junitxml`, Maven Surefire, Jest with jest-junit, `go-junit-report`, ...).
 

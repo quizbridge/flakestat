@@ -6,10 +6,10 @@ import sys
 import urllib.error
 from pathlib import Path
 
-from flakestat.analysis import analyse, red_build_probability
-from flakestat.backfill import backfill
-from flakestat.junit import read_junit
-from flakestat.pr import explain_failures, upsert_comment
+from flaplog.analysis import analyse, red_build_probability
+from flaplog.backfill import backfill
+from flaplog.junit import read_junit
+from flaplog.pr import explain_failures, upsert_comment
 
 LABELS = {"proven_flaky": "flaky (proven)", "suspected_flaky": "flaky (suspected)",
           "failing": "failing", "passing": "passing"}
@@ -50,7 +50,7 @@ def markdown(reports, show_passing=False):
     red = red_build_probability(reports)
     flaky = sum(r.verdict in ("proven_flaky", "suspected_flaky") for r in reports)
     lines = [
-        "# flakestat report", "",
+        "# flaplog report", "",
         f"{len(reports)} tests, {flaky} flaky. "
         f"Chance that a run with no real bug still goes red because of flaky tests: **{red:.1%}** "
         "(assumes flakes are independent).", "",
@@ -68,7 +68,7 @@ def markdown(reports, show_passing=False):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="flakestat", description="Find flaky tests in CI history.")
+    parser = argparse.ArgumentParser(prog="flaplog", description="Find flaky tests in CI history.")
     sub = parser.add_subparsers(dest="command", required=True)
 
     ing = sub.add_parser("ingest", help="append JUnit XML results of one CI run to a history file")
@@ -102,7 +102,7 @@ def main(argv=None):
     prc.add_argument("--current", required=True, help="history file with only this run's results")
     prc.add_argument("--post", action="store_true",
                      help="create or update the PR comment (uses GITHUB_EVENT_PATH, GITHUB_REPOSITORY, "
-                          "GITHUB_API_URL and FLAKESTAT_TOKEN)")
+                          "GITHUB_API_URL and FLAPLOG_TOKEN)")
 
     args = parser.parse_args(argv)
     if args.command == "prune":
@@ -110,7 +110,7 @@ def main(argv=None):
         print(f"{args.directory}: removed {removed} old run file(s)")
         return 0
     if args.command == "backfill":
-        token = os.environ.get("FLAKESTAT_TOKEN") or os.environ.get("GITHUB_TOKEN")
+        token = os.environ.get("FLAPLOG_TOKEN") or os.environ.get("GITHUB_TOKEN")
         try:
             written, looked, problems = backfill(
                 os.environ.get("GITHUB_API_URL", "https://api.github.com"), args.repo, token,
@@ -130,7 +130,7 @@ def main(argv=None):
             with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
                 number = json.load(f)["pull_request"]["number"]
             upsert_comment(os.environ.get("GITHUB_API_URL", "https://api.github.com"),
-                           os.environ["GITHUB_REPOSITORY"], number, os.environ["FLAKESTAT_TOKEN"], body)
+                           os.environ["GITHUB_REPOSITORY"], number, os.environ["FLAPLOG_TOKEN"], body)
         return 0
     if args.command == "ingest":
         n = 0

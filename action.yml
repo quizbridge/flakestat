@@ -1,4 +1,4 @@
-name: flakestat
+name: flaplog
 description: Record JUnit test results on every run and report flaky tests with statistical evidence
 branding:
   icon: activity
@@ -13,7 +13,7 @@ inputs:
     default: ""
   data-branch:
     description: Branch that stores the test history
-    default: flakestat-data
+    default: flaplog-data
   fail-on-flaky:
     description: Fail the step if any test is proven flaky
     default: "false"
@@ -38,7 +38,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Install flakestat
+    - name: Install flaplog
       shell: bash
       run: python3 -m pip install --quiet "${{ github.action_path }}"
     - name: Record results and report

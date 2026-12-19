@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from flakestat.cli import main
+from flaplog.cli import main
 
 FIXTURE = (Path(__file__).parent / "fixtures" / "run1.xml").read_text()
 GREEN = FIXTURE.replace('<failure message="TimeoutError">network timed out</failure>', "")
@@ -80,7 +80,7 @@ def github():
 
 def test_backfill_builds_history_and_proves_flakiness(github, tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("GITHUB_API_URL", github["base"])
-    monkeypatch.setenv("FLAKESTAT_TOKEN", "secret")
+    monkeypatch.setenv("FLAPLOG_TOKEN", "secret")
     out = tmp_path / "history"
     assert main(["backfill", "--repo", "o/r", "--out", str(out)]) == 0
     assert "2 run file(s) written from 3 run(s)" in capsys.readouterr().out
@@ -104,7 +104,7 @@ def test_backfill_builds_history_and_proves_flakiness(github, tmp_path, monkeypa
 
 def test_backfill_env_override(github, tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("GITHUB_API_URL", github["base"])
-    monkeypatch.delenv("FLAKESTAT_TOKEN", raising=False)
+    monkeypatch.delenv("FLAPLOG_TOKEN", raising=False)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     out = tmp_path / "h"
     assert main(["backfill", "--repo", "o/r", "--out", str(out), "--env", "ubuntu / py3.12"]) == 0

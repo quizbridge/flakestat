@@ -2,15 +2,15 @@ name: CI
 
 on:
   push:
-    branches-ignore: [flakestat-data]
+    branches-ignore: [flaplog-data]
   pull_request:
 
 jobs:
   test:
     runs-on: ubuntu-latest
     permissions:
-      contents: write       # flakestat pushes test history to the flakestat-data branch
-      pull-requests: write  # flakestat comments on pull requests
+      contents: write       # flaplog pushes test history to the flaplog-data branch
+      pull-requests: write  # flaplog comments on pull requests
     strategy:
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13"]

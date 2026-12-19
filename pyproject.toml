@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "flakestat"
+name = "flaplog"
 dynamic = ["version"]
 description = "Find flaky tests in CI history with statistics, not guesswork"
 readme = "README.md"
@@ -15,10 +15,10 @@ dependencies = []
 test = ["pytest>=7", "scipy>=1.9"]
 
 [project.scripts]
-flakestat = "flakestat.cli:main"
+flaplog = "flaplog.cli:main"
 
 [project.urls]
-Repository = "https://github.com/tarisoy/flakestat"
+Repository = "https://github.com/tarisoy/flaplog"
 
 [tool.setuptools.dynamic]
-version = { attr = "flakestat.__version__" }
+version = { attr = "flaplog.__version__" }

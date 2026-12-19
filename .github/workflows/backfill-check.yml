@@ -1,11 +1,11 @@
 name: Backfill check
 
-# End-to-end check of `flakestat backfill` against the real GitHub API and artifact storage,
+# End-to-end check of `flaplog backfill` against the real GitHub API and artifact storage,
 # using this repository's own CI artifacts (junit-py*).
 # Reads artifacts of earlier, completed CI runs (not the one started by the same push).
 on:
   push:
-    branches-ignore: [flakestat-data]
+    branches-ignore: [flaplog-data]
   workflow_dispatch:
 
 jobs:
@@ -23,10 +23,10 @@ jobs:
       - name: Backfill from the last CI runs
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: flakestat backfill --repo "${{ github.repository }}" --out history --artifact '^junit-' --max-runs 10
+        run: flaplog backfill --repo "${{ github.repository }}" --out history --artifact '^junit-' --max-runs 10
       - name: Check that history was written and can be analysed
         run: |
           n=$(find history -name '*.jsonl' | wc -l)
           echo "history files: $n"
           test "$n" -ge 1
-          flakestat analyze history --all | tee -a "$GITHUB_STEP_SUMMARY"
+          flaplog analyze history --all | tee -a "$GITHUB_STEP_SUMMARY"

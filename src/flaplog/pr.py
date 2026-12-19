@@ -2,16 +2,16 @@
 import json
 import urllib.request
 
-from flakestat.analysis import analyse, normalise
+from flaplog.analysis import analyse, normalise
 
-MARKER = "<!-- flakestat -->"
+MARKER = "<!-- flaplog -->"
 
 
 def explain_failures(history, current):
     """Markdown telling reviewers which of this run's failures are known flaky tests."""
     known = {r.test: r for r in analyse(history)}
     failed = sorted({rec["test"] for rec in current if normalise(rec) == "fail"})
-    lines = [MARKER, "### flakestat", ""]
+    lines = [MARKER, "### flaplog", ""]
     if not failed:
         return "\n".join(lines + ["All tests passed in this run."]) + "\n"
 
@@ -47,7 +47,7 @@ def _request(method, url, token, body=None):
 
 
 def upsert_comment(api, repo, number, token, body):
-    """Create the flakestat comment on a PR, or update it if it is already there."""
+    """Create the flaplog comment on a PR, or update it if it is already there."""
     base = f"{api}/repos/{repo}/issues/{number}/comments"
     page = 1
     while True:

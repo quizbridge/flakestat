@@ -23,11 +23,11 @@ def remote(tmp_path):
 
 @pytest.fixture
 def bin_dir(tmp_path):
-    # a `flakestat` command that runs this checkout
+    # a `flaplog` command that runs this checkout
     d = tmp_path / "bin"
     d.mkdir()
-    exe = d / "flakestat"
-    exe.write_text(f'#!/bin/sh\nPYTHONPATH="{ROOT / "src"}" exec "{sys.executable}" -m flakestat.cli "$@"\n')
+    exe = d / "flaplog"
+    exe.write_text(f'#!/bin/sh\nPYTHONPATH="{ROOT / "src"}" exec "{sys.executable}" -m flaplog.cli "$@"\n')
     exe.chmod(0o755)
     return d
 
@@ -41,7 +41,7 @@ def record(tmp_path, remote, bin_dir, junit, run_id, attempt, sha="c0ffee", env=
     base = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "RUNNER_", "FS_"))}
     environ = {
         **base, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "GITHUB_EVENT_NAME": "push",
-        "FS_JUNIT": str(junit), "FS_ENV": env, "FS_BRANCH": "flakestat-data", "FS_FAIL_ON_FLAKY": fail,
+        "FS_JUNIT": str(junit), "FS_ENV": env, "FS_BRANCH": "flaplog-data", "FS_FAIL_ON_FLAKY": fail,
         "FS_TOKEN": "", "FS_REMOTE": str(remote), "GITHUB_REPOSITORY": "o/r", "GITHUB_SHA": sha,
         "GITHUB_RUN_ID": str(run_id), "GITHUB_RUN_ATTEMPT": str(attempt), "RUNNER_TEMP": str(runner),
         "GITHUB_STEP_SUMMARY": str(summary), "GITHUB_OUTPUT": str(runner / "output"),
@@ -53,7 +53,7 @@ def record(tmp_path, remote, bin_dir, junit, run_id, attempt, sha="c0ffee", env=
 
 
 def branch_files(remote):
-    out = subprocess.run(["git", "--git-dir", str(remote), "ls-tree", "-r", "--name-only", "flakestat-data"],
+    out = subprocess.run(["git", "--git-dir", str(remote), "ls-tree", "-r", "--name-only", "flaplog-data"],
                          capture_output=True, text=True, check=True).stdout
     return sorted(out.split())
 

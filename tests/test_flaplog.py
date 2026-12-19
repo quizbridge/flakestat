@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from flakestat import analyse, red_build_probability, wilson
-from flakestat.cli import main
-from flakestat.junit import read_junit
+from flaplog import analyse, red_build_probability, wilson
+from flaplog.cli import main
+from flaplog.junit import read_junit
 
 FIXTURE = Path(__file__).parent / "fixtures" / "run1.xml"
 

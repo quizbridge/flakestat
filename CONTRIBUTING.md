@@ -1,12 +1,12 @@
-# Contributing to flakestat
+# Contributing to flaplog
 
-Thanks for helping! Bug reports, real-world files that break flakestat, and pull requests are all welcome.
+Thanks for helping! Bug reports, real-world files that break flaplog, and pull requests are all welcome.
 
 ## Set up
 
 ```bash
-git clone https://github.com/tarisoy/flakestat
-cd flakestat
+git clone https://github.com/tarisoy/flaplog
+cd flaplog
 pip install -e ".[test]"
 pytest -q
 ```

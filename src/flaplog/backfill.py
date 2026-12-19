@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-from flakestat.junit import read_junit
+from flaplog.junit import read_junit
 
 
 def _safe(label):

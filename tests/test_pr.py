@@ -1,5 +1,5 @@
-from flakestat import pr
-from flakestat.pr import MARKER, explain_failures, upsert_comment
+from flaplog import pr
+from flaplog.pr import MARKER, explain_failures, upsert_comment
 
 
 def rec(test, commit, outcome, run="1"):

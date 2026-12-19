@@ -15,7 +15,8 @@ Every change must keep `pytest -q` green. Add a failing test first when fixing a
 
 - `src/flakestat/analysis.py` — classification and statistics (no I/O).
 - `src/flakestat/junit.py` — JUnit XML reader.
-- `src/flakestat/cli.py` — `ingest` and `analyze` commands, Markdown report.
+- `src/flakestat/cli.py` — `ingest`, `analyze` and `pr-comment` commands, Markdown report.
+- `src/flakestat/pr.py` — PR comment text and GitHub API upsert (stdlib `urllib`).
 - `action.yml`, `scripts/record.sh` — the GitHub Action; `tests/test_action.py` runs the script against a local bare git repo.
 - `tests/` — pytest suite; fixtures are hand-written, never copied from other projects.
 - `docs/PROGRESS.md` — progress log and next steps; update it in every PR.

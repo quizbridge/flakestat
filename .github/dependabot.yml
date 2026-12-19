@@ -8,3 +8,5 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # a library should not raise its minimum versions without a reason
+    versioning-strategy: increase-if-necessary

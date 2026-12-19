@@ -1,6 +1,6 @@
 # flakestat
 
-[![CI](https://github.com/quizbridge/flakestat/actions/workflows/ci.yml/badge.svg)](https://github.com/quizbridge/flakestat/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![Python 3.10–3.13](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue)
+[![CI](https://github.com/tarisoy/flakestat/actions/workflows/ci.yml/badge.svg)](https://github.com/tarisoy/flakestat/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![Python 3.10–3.13](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue)
 
 Find the flaky tests in your CI history — with evidence and confidence intervals, not guesswork.
 
@@ -32,7 +32,7 @@ permissions:
 
 steps:
   - run: pytest --junitxml=reports/junit.xml
-  - uses: quizbridge/flakestat@main
+  - uses: tarisoy/flakestat@main
     if: always()                       # record failures too
     with:
       junit: reports/*.xml
@@ -56,7 +56,7 @@ Re-running a failed job is what turns a suspicion into proof: if the rerun of th
 ## Command line
 
 ```bash
-pip install git+https://github.com/quizbridge/flakestat
+pip install git+https://github.com/tarisoy/flakestat
 
 # after each CI run (or rerun), append its JUnit XML results
 flakestat ingest reports/*.xml --history history.jsonl \

@@ -32,16 +32,20 @@ def bin_dir(tmp_path):
     return d
 
 
-def record(tmp_path, remote, bin_dir, junit, run_id, attempt, sha="c0ffee", env="linux", fail="false"):
+def record(tmp_path, remote, bin_dir, junit, run_id, attempt, sha="c0ffee", env="linux", fail="false", **extra):
     runner = tmp_path / f"runner-{run_id}-{attempt}"
     runner.mkdir(parents=True)
     summary = runner / "summary.md"
+    # start from a clean slate: when this suite itself runs in GitHub Actions, the runner's
+    # GITHUB_*/RUNNER_* variables (e.g. GITHUB_EVENT_NAME=pull_request) must not leak in
+    base = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "RUNNER_", "FS_"))}
     environ = {
-        **os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        **base, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "GITHUB_EVENT_NAME": "push",
         "FS_JUNIT": str(junit), "FS_ENV": env, "FS_BRANCH": "flakestat-data", "FS_FAIL_ON_FLAKY": fail,
         "FS_TOKEN": "", "FS_REMOTE": str(remote), "GITHUB_REPOSITORY": "o/r", "GITHUB_SHA": sha,
         "GITHUB_RUN_ID": str(run_id), "GITHUB_RUN_ATTEMPT": str(attempt), "RUNNER_TEMP": str(runner),
         "GITHUB_STEP_SUMMARY": str(summary), "GITHUB_OUTPUT": str(runner / "output"),
+        **extra,
     }
     proc = subprocess.run(["bash", str(ROOT / "scripts" / "record.sh")], env=environ,
                           capture_output=True, text=True)
@@ -84,6 +88,14 @@ def test_parallel_matrix_jobs_both_land(tmp_path, remote, bin_dir):
                                     [("a", "6-1"), ("b", "6-1"), ("c", "6-1"), ("d", "6-1"), ("seed", "5-1")]]
 
 
+def test_runner_environment_does_not_leak_into_tests(tmp_path, remote, bin_dir, monkeypatch):
+    # regression: on a pull_request CI run these tests inherited GITHUB_EVENT_NAME and stopped recording
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("FS_RECORD", "false")
+    assert record(tmp_path, remote, bin_dir, FIXTURE, 9, 1)[0].returncode == 0
+    assert branch_files(remote) == ["history/linux/9-1.jsonl"]
+
+
 def test_environment_label_is_sanitised_and_kept_apart(tmp_path, remote, bin_dir):
     proc, _ = record(tmp_path, remote, bin_dir, FIXTURE, 7, 1, env="windows / py3.12")
     assert proc.returncode == 0, proc.stderr
@@ -94,3 +106,69 @@ def test_no_reports_is_a_warning_not_a_failure(tmp_path, remote, bin_dir):
     proc, summary = record(tmp_path, remote, bin_dir, tmp_path / "nothing-*.xml", 1, 1)
     assert proc.returncode == 0
     assert "no JUnit files match" in proc.stdout and summary == ""
+
+
+GREEN = FIXTURE.read_text().replace('<failure message="TimeoutError">network timed out</failure>', "")
+
+
+def test_pull_request_reads_history_comments_and_does_not_push(tmp_path, remote, bin_dir):
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    green = tmp_path / "green.xml"
+    green.write_text(GREEN)
+    # history on the default branch: test_timeout proven flaky
+    assert record(tmp_path, remote, bin_dir, FIXTURE, 1, 1)[0].returncode == 0
+    assert record(tmp_path, remote, bin_dir, green, 1, 2)[0].returncode == 0
+
+    seen = []
+
+    class FakeGitHub(BaseHTTPRequestHandler):
+        def _reply(self, payload):
+            data = json.dumps(payload).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            seen.append(("GET", self.path, self.headers["Authorization"]))
+            self._reply([])
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append(("POST", self.path, body["body"]))
+            self._reply({"id": 1})
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), FakeGitHub)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"pull_request": {"number": 42}}))
+    try:
+        proc, summary = record(tmp_path, remote, bin_dir, FIXTURE, 2, 1, sha="prsha",
+                               GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH=str(event),
+                               GITHUB_API_URL=f"http://127.0.0.1:{server.server_port}",
+                               FS_COMMENT="true", FS_TOKEN="secret")
+    finally:
+        server.shutdown()
+    assert proc.returncode == 0, proc.stderr
+    assert branch_files(remote) == ["history/linux/1-1.jsonl", "history/linux/1-2.jsonl"]  # nothing pushed
+    assert "flaky (proven)" in summary
+    assert seen[0] == ("GET", "/repos/o/r/issues/42/comments?per_page=100&page=1", "Bearer secret")
+    method, path, body = seen[1]
+    assert (method, path) == ("POST", "/repos/o/r/issues/42/comments")
+    assert "| `tests.test_api::test_timeout` | known flaky (proven)" in body
+    assert "probably not the cause" in body
+
+
+def test_comment_failure_is_only_a_warning(tmp_path, remote, bin_dir):
+    event = tmp_path / "event.json"
+    event.write_text('{"pull_request": {"number": 1}}')
+    proc, _ = record(tmp_path, remote, bin_dir, FIXTURE, 3, 1, GITHUB_EVENT_NAME="pull_request",
+                     GITHUB_EVENT_PATH=str(event), GITHUB_API_URL="http://127.0.0.1:9", FS_COMMENT="true")
+    assert proc.returncode == 0
+    assert "could not post the PR comment" in proc.stdout

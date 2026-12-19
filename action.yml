@@ -17,8 +17,14 @@ inputs:
   fail-on-flaky:
     description: Fail the step if any test is proven flaky
     default: "false"
+  record:
+    description: '"auto" (record on push and other non-PR events), "true" or "false"'
+    default: auto
+  comment:
+    description: On pull requests, post a comment saying which failures are known flaky (needs pull-requests write permission)
+    default: "false"
   token:
-    description: Token with contents:write permission, used to push the history
+    description: Token used to push the history (contents write) and to comment (pull-requests write)
     default: ${{ github.token }}
 
 outputs:
@@ -40,5 +46,7 @@ runs:
         FS_ENV: ${{ inputs.env }}
         FS_BRANCH: ${{ inputs.data-branch }}
         FS_FAIL_ON_FLAKY: ${{ inputs.fail-on-flaky }}
+        FS_RECORD: ${{ inputs.record }}
+        FS_COMMENT: ${{ inputs.comment }}
         FS_TOKEN: ${{ inputs.token }}
       run: bash "${{ github.action_path }}/scripts/record.sh"

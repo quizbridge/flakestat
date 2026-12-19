@@ -1,11 +1,13 @@
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 from flakestat.analysis import analyse, red_build_probability
 from flakestat.junit import read_junit
+from flakestat.pr import explain_failures, upsert_comment
 
 LABELS = {"proven_flaky": "flaky (proven)", "suspected_flaky": "flaky (suspected)",
           "failing": "failing", "passing": "passing"}
@@ -67,7 +69,23 @@ def main(argv=None):
     ana.add_argument("--all", action="store_true", help="also list passing tests")
     ana.add_argument("--fail-on-flaky", action="store_true", help="exit 1 if any test is proven flaky")
 
+    prc = sub.add_parser("pr-comment", help="explain this run's failures using the recorded history")
+    prc.add_argument("--history", nargs="+", required=True, help="history files or directories")
+    prc.add_argument("--current", required=True, help="history file with only this run's results")
+    prc.add_argument("--post", action="store_true",
+                     help="create or update the PR comment (uses GITHUB_EVENT_PATH, GITHUB_REPOSITORY, "
+                          "GITHUB_API_URL and FLAKESTAT_TOKEN)")
+
     args = parser.parse_args(argv)
+    if args.command == "pr-comment":
+        body = explain_failures(load_history(args.history), load_history([args.current]))
+        print(body, end="")
+        if args.post:
+            with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+                number = json.load(f)["pull_request"]["number"]
+            upsert_comment(os.environ.get("GITHUB_API_URL", "https://api.github.com"),
+                           os.environ["GITHUB_REPOSITORY"], number, os.environ["FLAKESTAT_TOKEN"], body)
+        return 0
     if args.command == "ingest":
         n = 0
         with open(args.history, "a", encoding="utf-8") as out:

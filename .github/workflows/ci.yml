@@ -9,7 +9,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     permissions:
-      contents: write  # flakestat pushes test history to the flakestat-data branch
+      contents: write       # flakestat pushes test history to the flakestat-data branch
+      pull-requests: write  # flakestat comments on pull requests
     strategy:
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13"]
@@ -22,7 +23,8 @@ jobs:
       - run: pytest -q --junitxml=reports/junit.xml
       # dogfooding: record our own test results with the action in this repository
       - uses: ./
-        if: always() && github.event_name == 'push'
+        if: always()
         with:
           junit: reports/*.xml
           env: py${{ matrix.python-version }}
+          comment: ${{ matrix.python-version == '3.12' }}  # one comment per PR, not one per job

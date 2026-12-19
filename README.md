@@ -25,7 +25,8 @@ Add one step after your tests. It stores each run's results as a new file on a `
 
 ```yaml
 permissions:
-  contents: write   # to push the history branch
+  contents: write        # to push the history branch
+  pull-requests: write   # only for comment: "true"
 
 steps:
   - run: pytest --junitxml=reports/junit.xml
@@ -34,8 +35,18 @@ steps:
     with:
       junit: reports/*.xml
       env: ${{ matrix.os }}-py${{ matrix.python-version }}
+      comment: "true"                  # on PRs: say which failures are known flaky
       # fail-on-flaky: "true"
 ```
+
+On push events the run is recorded. On pull requests nothing is pushed (fork PRs can't, and unmerged code should not shape the history); the history is only read, and with `comment: "true"` flakestat posts one comment, updated on every run, that separates **new failures** from **known flaky tests**:
+
+> 1 test(s) failed in this run: 1 known flaky, 0 other.
+> Every failure is a known flaky test, so this PR is probably not the cause. Re-run the job.
+>
+> | Test | Status | History |
+> |---|---|---|
+> | `tests.test_api::test_timeout` | known flaky (proven) | fails 33% of runs (95% CI 6%–79%) on code where it can pass |
 
 Re-running a failed job is what turns a suspicion into proof: if the rerun of the same commit passes, the test is reported as proven flaky.
 

@@ -1,6 +1,8 @@
 import argparse
 import json
+import re
 import sys
+from pathlib import Path
 
 from flakestat.analysis import analyse, red_build_probability
 from flakestat.junit import read_junit
@@ -9,9 +11,21 @@ LABELS = {"proven_flaky": "flaky (proven)", "suspected_flaky": "flaky (suspected
           "failing": "failing", "passing": "passing"}
 
 
-def load_history(path):
-    with open(path, encoding="utf-8") as f:
-        return [json.loads(line) for line in f if line.strip()]
+def _natural(path):
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", path.name)]
+
+
+def load_history(paths):
+    """Read JSON Lines history from files and from every *.jsonl under directories."""
+    files = []
+    for p in map(Path, paths):
+        # numeric-aware order so run 1000 comes after run 999 (history order matters)
+        files += sorted(p.rglob("*.jsonl"), key=_natural) if p.is_dir() else [p]
+    records = []
+    for f in files:
+        with open(f, encoding="utf-8") as fh:
+            records += [json.loads(line) for line in fh if line.strip()]
+    return records
 
 
 def markdown(reports, show_passing=False):
@@ -48,7 +62,7 @@ def main(argv=None):
     ing.add_argument("--env", default="", help="job / matrix label, e.g. ubuntu-py3.12")
 
     ana = sub.add_parser("analyze", help="classify tests in a history file")
-    ana.add_argument("history")
+    ana.add_argument("history", nargs="+", help="history files or directories of *.jsonl files")
     ana.add_argument("--format", choices=["md", "json"], default="md")
     ana.add_argument("--all", action="store_true", help="also list passing tests")
     ana.add_argument("--fail-on-flaky", action="store_true", help="exit 1 if any test is proven flaky")
@@ -67,7 +81,7 @@ def main(argv=None):
     try:
         reports = analyse(load_history(args.history))
     except (OSError, ValueError, KeyError) as e:
-        print(f"{args.history}: {e}", file=sys.stderr)
+        print(f"{' '.join(args.history)}: {e}", file=sys.stderr)
         return 1
     if args.format == "json":
         print(json.dumps({"red_build_probability": round(red_build_probability(reports), 4),

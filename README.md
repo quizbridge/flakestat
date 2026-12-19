@@ -2,7 +2,7 @@
 
 Find the flaky tests in your CI history — with evidence and confidence intervals, not guesswork.
 
-> Status: early development (v0.0.1). Works offline on JUnit XML reports; a GitHub Action that collects history automatically is next. See [docs/PROGRESS.md](docs/PROGRESS.md).
+> Status: early development (v0.0.1). CLI and GitHub Action work; not yet published. See [docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## Why
 
@@ -19,7 +19,27 @@ Environments (OS, Python version, matrix job) are kept apart, so a test that onl
 
 For each flaky test, flakestat estimates the **flake rate** — how often it fails on code where it can pass — with a 95% Wilson interval, and reports the **chance that a run with no real bug goes red** because of flaky tests: `1 − Π(1 − pᵢ)`, assuming independent flakes.
 
-## Usage
+## GitHub Action
+
+Add one step after your tests. It stores each run's results as a new file on a `flakestat-data` branch (so parallel matrix jobs never conflict) and writes the report to the job summary.
+
+```yaml
+permissions:
+  contents: write   # to push the history branch
+
+steps:
+  - run: pytest --junitxml=reports/junit.xml
+  - uses: quizbridge/flakestat@main
+    if: always()                       # record failures too
+    with:
+      junit: reports/*.xml
+      env: ${{ matrix.os }}-py${{ matrix.python-version }}
+      # fail-on-flaky: "true"
+```
+
+Re-running a failed job is what turns a suspicion into proof: if the rerun of the same commit passes, the test is reported as proven flaky.
+
+## Command line
 
 ```bash
 pip install -e .

@@ -1,0 +1,44 @@
+name: flakestat
+description: Record JUnit test results on every run and report flaky tests with statistical evidence
+branding:
+  icon: activity
+  color: orange
+
+inputs:
+  junit:
+    description: Glob of JUnit XML report files, e.g. "reports/**/*.xml"
+    required: true
+  env:
+    description: Label for this job or matrix entry (e.g. ubuntu-py3.12). Results from different labels are never mixed.
+    default: ""
+  data-branch:
+    description: Branch that stores the test history
+    default: flakestat-data
+  fail-on-flaky:
+    description: Fail the step if any test is proven flaky
+    default: "false"
+  token:
+    description: Token with contents:write permission, used to push the history
+    default: ${{ github.token }}
+
+outputs:
+  report:
+    description: Path of the Markdown report
+    value: ${{ steps.record.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install flakestat
+      shell: bash
+      run: python3 -m pip install --quiet "${{ github.action_path }}"
+    - name: Record results and report
+      id: record
+      shell: bash
+      env:
+        FS_JUNIT: ${{ inputs.junit }}
+        FS_ENV: ${{ inputs.env }}
+        FS_BRANCH: ${{ inputs.data-branch }}
+        FS_FAIL_ON_FLAKY: ${{ inputs.fail-on-flaky }}
+        FS_TOKEN: ${{ inputs.token }}
+      run: bash "${{ github.action_path }}/scripts/record.sh"

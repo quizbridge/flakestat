@@ -4,6 +4,8 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 
 ## Unreleased
 
+- Renamed from `flakestat` to `flaplog` (package, command, action, `FLAPLOG_TOKEN`, data branch `flaplog-data`), because `flakestat` is taken on PyPI by an unrelated project. Workflows using `tarisoy/flakestat@main` should switch to `tarisoy/flaplog@main`.
+
 First public development version. See [docs/PROGRESS.md](docs/PROGRESS.md) for details and known gaps.
 
 - Verdicts: proven / suspected flaky, failing, passing; environments kept apart.

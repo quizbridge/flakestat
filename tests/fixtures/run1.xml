@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Written for flakestat tests in the JUnit format pytest writes. -->
+<!-- Written for flaplog tests in the JUnit format pytest writes. -->
 <testsuites>
   <testsuite name="pytest" tests="4" failures="1" errors="0" skipped="1">
     <testcase classname="tests.test_api" name="test_login" time="0.01"/>

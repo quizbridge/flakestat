@@ -2,7 +2,9 @@
 import io
 import json
 import re
+import urllib.error
 import urllib.request
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
@@ -44,10 +46,11 @@ def backfill(api, repo, token, out, artifact_pattern=r"junit|test", env=None,
              workflow=None, branch=None, max_runs=100):
     """Write out/<env>/<run>-<attempt>.jsonl for every matching artifact; skip files that exist.
 
-    Returns (files written, runs looked at).
+    Returns (files written, runs looked at, problems) where problems lists artifacts
+    that could not be downloaded or read; the rest is still written.
     """
     pattern = re.compile(artifact_pattern, re.I)
-    written = 0
+    written, problems = 0, []
     found = runs(api, repo, token, workflow, branch, max_runs)
     for run in reversed(found):  # oldest first
         run_id = f"{run['id']}-{run.get('run_attempt', 1)}"
@@ -59,16 +62,20 @@ def backfill(api, repo, token, out, artifact_pattern=r"junit|test", env=None,
             target = Path(out) / _safe(label) / f"{run_id}.jsonl"
             if target.exists():
                 continue
-            with _open(art["archive_download_url"], token) as resp:
-                archive = zipfile.ZipFile(io.BytesIO(resp.read()))
-            records = []
-            for name in sorted(archive.namelist()):
-                if name.lower().endswith(".xml"):
-                    with archive.open(name) as f:
-                        records += read_junit(f, run["head_sha"], run_id, label)
+            try:
+                with _open(art["archive_download_url"], token) as resp:
+                    archive = zipfile.ZipFile(io.BytesIO(resp.read()))
+                records = []
+                for name in sorted(archive.namelist()):
+                    if name.lower().endswith(".xml"):
+                        with archive.open(name) as f:
+                            records += read_junit(f, run["head_sha"], run_id, label)
+            except (urllib.error.URLError, OSError, zipfile.BadZipFile, ET.ParseError) as e:
+                problems.append(f"run {run['id']} artifact {art['name']}: {getattr(e, 'reason', e)}")
+                continue
             if not records:
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
             written += 1
-    return written, len(found)
+    return written, len(found), problems

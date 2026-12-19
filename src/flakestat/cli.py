@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sys
+import urllib.error
 from pathlib import Path
 
 from flakestat.analysis import analyse, red_build_probability
@@ -110,10 +111,18 @@ def main(argv=None):
         return 0
     if args.command == "backfill":
         token = os.environ.get("FLAKESTAT_TOKEN") or os.environ.get("GITHUB_TOKEN")
-        written, looked = backfill(os.environ.get("GITHUB_API_URL", "https://api.github.com"), args.repo, token,
-                                   args.out, args.artifact, args.env, args.workflow, args.branch, args.max_runs)
-        print(f"{args.out}: {written} run file(s) written from {looked} run(s)")
-        return 0
+        try:
+            written, looked, problems = backfill(
+                os.environ.get("GITHUB_API_URL", "https://api.github.com"), args.repo, token,
+                args.out, args.artifact, args.env, args.workflow, args.branch, args.max_runs)
+        except urllib.error.URLError as e:  # listing runs failed: nothing to do
+            print(f"{args.repo}: GitHub API error: {getattr(e, 'reason', e)}", file=sys.stderr)
+            return 1
+        for p in problems:
+            print(f"warning: {p}", file=sys.stderr)
+        print(f"{args.out}: {written} run file(s) written from {looked} run(s)"
+              + (f", {len(problems)} artifact(s) failed" if problems else ""))
+        return 1 if problems else 0
     if args.command == "pr-comment":
         body = explain_failures(load_history(args.history), load_history([args.current]))
         print(body, end="")

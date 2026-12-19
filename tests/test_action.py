@@ -96,6 +96,12 @@ def test_runner_environment_does_not_leak_into_tests(tmp_path, remote, bin_dir, 
     assert branch_files(remote) == ["history/linux/9-1.jsonl"]
 
 
+def test_keep_runs_prunes_the_data_branch(tmp_path, remote, bin_dir):
+    for run in (1, 2, 3):
+        assert record(tmp_path, remote, bin_dir, FIXTURE, run, 1, FS_KEEP_RUNS="2")[0].returncode == 0
+    assert branch_files(remote) == ["history/linux/2-1.jsonl", "history/linux/3-1.jsonl"]
+
+
 def test_environment_label_is_sanitised_and_kept_apart(tmp_path, remote, bin_dir):
     proc, _ = record(tmp_path, remote, bin_dir, FIXTURE, 7, 1, env="windows / py3.12")
     assert proc.returncode == 0, proc.stderr

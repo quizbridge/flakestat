@@ -36,6 +36,7 @@ steps:
       junit: reports/*.xml
       env: ${{ matrix.os }}-py${{ matrix.python-version }}
       comment: "true"                  # on PRs: say which failures are known flaky
+      # keep-runs: "1000"              # per environment; older runs are deleted
       # fail-on-flaky: "true"
 ```
 
@@ -63,6 +64,7 @@ flakestat ingest reports/*.xml --history history.jsonl \
 flakestat analyze history.jsonl              # Markdown table
 flakestat analyze history.jsonl --format json
 flakestat analyze history.jsonl --fail-on-flaky   # exit 1 if any test is proven flaky
+flakestat prune history/ --keep-runs 1000         # keep the newest runs per environment folder
 ```
 
 Any test runner that writes JUnit XML works (pytest `--junitxml`, Maven Surefire, Jest with jest-junit, `go-junit-report`, ...).

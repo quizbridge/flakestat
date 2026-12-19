@@ -8,6 +8,13 @@ Working notes so any session can pick up where the last one stopped. Newest firs
 - Repository starts **private**; the owner makes it public when v0.1 is ready.
 - Feature work happens on branches. Merging to `main`, releases, PyPI and replies to issues need the owner's yes.
 
+## 2026-12-19 — History pruning (branch `prune-history`)
+
+Done:
+- `flakestat prune DIR --keep-runs N`: keeps the newest N run files per environment folder (numeric-aware order).
+- Action input `keep-runs` (default 1000, "0" keeps everything); deletions are committed together with the new run.
+- 25 tests.
+
 ## 2026-12-19 — PR comments (branch `pr-comment`)
 
 Done:
@@ -27,7 +34,7 @@ Done:
 - Dogfooding: our CI records its own results with `uses: ./` on push.
 
 Known gaps:
-- History grows forever (no pruning). Needs `contents: write` to record.
+- Needs `contents: write` to record.
 
 ## 2026-12-19 — v0.0.1 core
 
@@ -41,7 +48,6 @@ Done:
 - 11 tests, incl. a 3000-run simulation recovering a 10% flake rate.
 
 Next:
-1. History pruning (keep N days / N runs).
-2. Fetch history from past GitHub Actions runs (JUnit artifacts) to bootstrap.
-3. Try on real open-source projects' CI data; report findings to them as issues (with the owner's approval).
-4. Make the repository public; first release to PyPI.
+1. Fetch history from past GitHub Actions runs (JUnit artifacts) to bootstrap.
+2. Try on real open-source projects' CI data; report findings to them as issues (with the owner's approval).
+3. Make the repository public; first release to PyPI.

@@ -17,6 +17,19 @@ def _natural(path):
     return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", path.name)]
 
 
+def prune(directory, keep_runs):
+    """Delete all but the newest keep_runs files in each environment folder; return how many were deleted."""
+    if keep_runs < 1:
+        raise SystemExit("--keep-runs must be at least 1")
+    removed = 0
+    for env_dir in sorted(p for p in directory.iterdir() if p.is_dir()):
+        files = sorted(env_dir.glob("*.jsonl"), key=_natural)
+        for f in files[:-keep_runs]:
+            f.unlink()
+            removed += 1
+    return removed
+
+
 def load_history(paths):
     """Read JSON Lines history from files and from every *.jsonl under directories."""
     files = []
@@ -69,6 +82,10 @@ def main(argv=None):
     ana.add_argument("--all", action="store_true", help="also list passing tests")
     ana.add_argument("--fail-on-flaky", action="store_true", help="exit 1 if any test is proven flaky")
 
+    prn = sub.add_parser("prune", help="keep only the newest runs per environment in a history directory")
+    prn.add_argument("directory", help="history directory with one folder per environment")
+    prn.add_argument("--keep-runs", type=int, required=True, help="runs to keep per environment")
+
     prc = sub.add_parser("pr-comment", help="explain this run's failures using the recorded history")
     prc.add_argument("--history", nargs="+", required=True, help="history files or directories")
     prc.add_argument("--current", required=True, help="history file with only this run's results")
@@ -77,6 +94,10 @@ def main(argv=None):
                           "GITHUB_API_URL and FLAKESTAT_TOKEN)")
 
     args = parser.parse_args(argv)
+    if args.command == "prune":
+        removed = prune(Path(args.directory), args.keep_runs)
+        print(f"{args.directory}: removed {removed} old run file(s)")
+        return 0
     if args.command == "pr-comment":
         body = explain_failures(load_history(args.history), load_history([args.current]))
         print(body, end="")

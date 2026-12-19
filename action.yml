@@ -23,6 +23,9 @@ inputs:
   comment:
     description: On pull requests, post a comment saying which failures are known flaky (needs pull-requests write permission)
     default: "false"
+  keep-runs:
+    description: Runs to keep per environment on the data branch; older ones are deleted ("0" keeps everything)
+    default: "1000"
   token:
     description: Token used to push the history (contents write) and to comment (pull-requests write)
     default: ${{ github.token }}
@@ -48,5 +51,6 @@ runs:
         FS_FAIL_ON_FLAKY: ${{ inputs.fail-on-flaky }}
         FS_RECORD: ${{ inputs.record }}
         FS_COMMENT: ${{ inputs.comment }}
+        FS_KEEP_RUNS: ${{ inputs.keep-runs }}
         FS_TOKEN: ${{ inputs.token }}
       run: bash "${{ github.action_path }}/scripts/record.sh"

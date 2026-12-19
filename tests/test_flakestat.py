@@ -113,3 +113,14 @@ def test_cli_end_to_end(tmp_path, capsys):
     data = json.loads(capsys.readouterr().out)
     assert data["tests"][0]["test"] == "tests.test_api::test_timeout"
     assert data["red_build_probability"] == 0.5
+
+
+def test_prune_keeps_newest_runs_per_environment(tmp_path, capsys):
+    for env, runs in {"linux": ["9-1", "10-1", "10-2", "100-1"], "win": ["5-1"]}.items():
+        (tmp_path / env).mkdir()
+        for r in runs:
+            (tmp_path / env / f"{r}.jsonl").write_text("")
+    assert main(["prune", str(tmp_path), "--keep-runs", "2"]) == 0
+    assert "removed 2" in capsys.readouterr().out
+    assert sorted(p.name for p in (tmp_path / "linux").iterdir()) == ["10-2.jsonl", "100-1.jsonl"]
+    assert [p.name for p in (tmp_path / "win").iterdir()] == ["5-1.jsonl"]

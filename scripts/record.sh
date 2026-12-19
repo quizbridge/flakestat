@@ -55,7 +55,10 @@ if [ "$record" = true ]; then
     out="$work/history/$safe_label/$run.jsonl"
     mkdir -p "$(dirname "$out")"
     cp "$current" "$out"
-    git -C "$work" add history
+    if [ -n "${FS_KEEP_RUNS:-}" ] && [ "$FS_KEEP_RUNS" != "0" ]; then
+      flakestat prune "$work/history" --keep-runs "$FS_KEEP_RUNS" > /dev/null
+    fi
+    git -C "$work" add -A history
     git -C "$work" -c user.name="github-actions[bot]" \
       -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
       commit --quiet -m "flakestat: record run $run ($label)"

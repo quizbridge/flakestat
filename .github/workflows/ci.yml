@@ -21,6 +21,12 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[test]"
       - run: pytest -q --junitxml=reports/junit.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: junit-py${{ matrix.python-version }}
+          path: reports/
+          retention-days: 30
       # dogfooding: record our own test results with the action in this repository
       - uses: ./
         if: always()

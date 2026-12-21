@@ -5,6 +5,7 @@ then passed: that is proof of a flake, and it is already recorded for every repo
 Actions. This reads it. It sees jobs, not single tests, and only failures that somebody re-ran, so all
 counts are lower bounds.
 """
+import urllib.error
 import urllib.request
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -42,6 +43,7 @@ class Scan:
     first: str = ""           # dates of the oldest and newest run looked at
     last: str = ""
     rerun: int = 0            # runs that were run more than once
+    unread: int = 0           # of those, runs whose jobs GitHub could not deliver
     flaked: int = 0           # runs with at least one flaked job
     lost: timedelta = timedelta()
     waited: list = field(default_factory=list)  # per flaked run: from the first failure to the pass
@@ -53,13 +55,23 @@ def _time(text):
 
 
 def _jobs(api, repo, token, run_id):
-    page, found = 1, []
-    while True:
-        batch = _json(f"{api}/repos/{repo}/actions/runs/{run_id}/jobs?filter=all&per_page=100&page={page}", token).get("jobs", [])
-        found += batch
-        if len(batch) < 100:
-            return found
-        page += 1
+    """All attempts of all jobs of a run.
+
+    GitHub gives up ("502 Bad Gateway") on a page of 100 jobs when they have many steps; smaller pages work.
+    """
+    for size, tries in ((100, 1), (30, 2), (10, 4)):
+        url = f"{api}/repos/{repo}/actions/runs/{run_id}/jobs?filter=all&per_page={size}&page="
+        page, found = 1, []
+        try:
+            while True:
+                batch = _json(url + str(page), token, tries=tries).get("jobs", [])
+                found += batch
+                if len(batch) < size:
+                    return found
+                page += 1
+        except urllib.error.HTTPError as e:
+            if e.code < 500 or size == 10:
+                raise
 
 
 def _runs(api, repo, token, limit, branch):
@@ -136,7 +148,13 @@ def scan(api, repo, token, max_runs=1000, branch=None, progress=lambda text: Non
             continue
         result.rerun += 1
         # a run whose jobs passed before and that was run again counts only if a job failed first
-        flaked = list(flakes(_jobs(api, repo, token, run["id"])))
+        try:
+            flaked = list(flakes(_jobs(api, repo, token, run["id"])))
+        except urllib.error.HTTPError as e:
+            if e.code < 500:
+                raise
+            result.unread, error = result.unread + 1, e
+            continue
         if not flaked:
             continue
         result.flaked += 1
@@ -158,6 +176,8 @@ def scan(api, repo, token, max_runs=1000, branch=None, progress=lambda text: Non
                 waits.append(_time(passed["completed_at"]) - _time(failed[0]["completed_at"]))
         if waits:
             result.waited.append(max(waits))
+    if result.unread and result.unread == result.rerun:
+        raise error
     for job in found.values():  # the last attempt of a flaked run can still have been cancelled
         job.runs = max(job.runs, job.flaked)
     result.jobs = sorted(found.values(), key=lambda j: (-j.flaked, -j.lost, j.workflow, j.name))
@@ -180,6 +200,8 @@ def markdown(s):
     if days < 7 and s.runs >= 500:
         lines += [f"This is a busy repository: these runs cover {days} day(s). For a longer period use a larger `--max-runs` "
                   "(100 runs cost one API request; without a token GitHub allows 60 an hour).", ""]
+    if s.unread:
+        lines += [f"GitHub could not deliver the jobs of {s.unread} of the {s.rerun} runs that were run again; they are not counted below.", ""]
     if not s.flaked:
         return "\n".join(lines + ["No job failed and then passed on the same commit. Failures that nobody re-ran are not visible here."]) + "\n"
     lo, hi = wilson(s.flaked, s.runs)
@@ -202,5 +224,5 @@ def markdown(s):
 
 
 def to_dict(s):
-    return {"repo": s.repo, "runs": s.runs, "from": s.first, "to": s.last, "rerun": s.rerun, "flaked_runs": s.flaked,
+    return {"repo": s.repo, "runs": s.runs, "from": s.first, "to": s.last, "rerun": s.rerun, "unread": s.unread, "flaked_runs": s.flaked,
             "lost_minutes": round(s.lost.total_seconds() / 60, 1), "jobs": [j.to_dict() for j in s.jobs]}

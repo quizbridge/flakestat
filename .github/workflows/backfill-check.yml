@@ -24,6 +24,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: flaplog backfill --repo "${{ github.repository }}" --out history --artifact '^junit-' --max-runs 10
+      - name: Scan this repository's re-runs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: flaplog scan "${{ github.repository }}" | tee -a "$GITHUB_STEP_SUMMARY" | grep "completed runs"
       - name: Check that history was written and can be analysed
         run: |
           n=$(find history -name '*.jsonl' | wc -l)

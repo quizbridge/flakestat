@@ -34,3 +34,30 @@ jobs:
           junit: reports/*.xml
           env: py${{ matrix.python-version }}
           comment: ${{ matrix.python-version == '3.12' }}  # one comment per PR, not one per job
+
+  # The action's shell script on the other runner systems (macOS still has bash 3.2).
+  action:
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - if: runner.os == 'macOS'
+        run: |
+          pip install -e ".[test]"
+          pytest -q
+      - uses: ./
+        id: flaplog
+        with:
+          junit: tests/**/run1.xml
+          env: ${{ matrix.os }}
+          record: "false"
+      - shell: bash
+        run: grep "tests.test_api::test_timeout" "${{ steps.flaplog.outputs.report }}"

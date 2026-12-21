@@ -1,18 +1,21 @@
 import argparse
+import glob
 import json
 import os
 import re
 import sys
 import urllib.error
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from flaplog.analysis import analyse, red_build_probability
+from flaplog.analysis import analyse, flaky_runs, red_build_probability, wilson
 from flaplog.backfill import backfill
 from flaplog.junit import read_junit
-from flaplog.pr import explain_failures, upsert_comment
+from flaplog.pr import code, explain_failures, failed_tests, upsert_comment
 
 LABELS = {"proven_flaky": "flaky (proven)", "suspected_flaky": "flaky (suspected)",
-          "failing": "failing", "passing": "passing"}
+          "failing": "failing", "recovered": "no longer flaky", "passing": "passing"}
+MAX_ROWS = 200  # a job summary is limited to 1 MiB
 
 
 def _natural(path):
@@ -45,25 +48,47 @@ def load_history(paths):
     return records
 
 
-def markdown(reports, show_passing=False):
-    shown = [r for r in reports if show_passing or r.verdict != "passing"]
-    red = red_build_probability(reports)
-    flaky = sum(r.verdict in ("proven_flaky", "suspected_flaky") for r in reports)
-    lines = [
-        "# flaplog report", "",
-        f"{len(reports)} tests, {flaky} flaky. "
-        f"Chance that a run with no real bug still goes red because of flaky tests: **{red:.1%}** "
-        "(assumes flakes are independent).", "",
-    ]
+def ingest(patterns, out, commit, run, env):
+    """Append the results in all matching reports to the open file `out`; return (results, files read)."""
+    results = read = 0
+    for pattern in patterns:
+        for path in [pattern] if os.path.exists(pattern) else sorted(glob.glob(pattern, recursive=True)):
+            try:
+                records = list(read_junit(path, commit, run, env))
+            except (OSError, ET.ParseError) as e:  # e.g. cut off when the test process crashed
+                print(f"warning: {path}: {e}", file=sys.stderr)
+                continue
+            out.writelines(json.dumps(rec) + "\n" for rec in records)
+            results += len(records)
+            read += 1
+    return results, read
+
+
+def markdown(reports, history, show_all=False):
+    shown = [r for r in reports if show_all or r.verdict not in ("passing", "recovered")]
+    count = {v: sum(r.verdict == v for r in reports) for v in LABELS}
+    runs, red, shared = flaky_runs(history, reports)
+    lo, hi = wilson(red, runs)
+    head = f"{len(reports)} tests, {count['proven_flaky'] + count['suspected_flaky']} flaky"
+    head += f", {count['recovered']} no longer flaky." if count["recovered"] else "."
+    if red:
+        head += (f" Flaky tests failed in **{red} of {runs}** recorded runs "
+                 f"({red / runs:.1%}, 95% CI {lo:.1%}–{hi:.1%}).")
+    lines = ["# flaplog report", "", head, ""]
+    for env, run, n in shared[:3]:
+        lines += [f"{n} tests flaked together in run {run}{' [' + env + ']' if env else ''}: "
+                  "look for one shared cause (network, runner, service) before fixing them one by one.", ""]
     if not shown:
         return "\n".join(lines + ["No flaky or failing tests found."]) + "\n"
     lines += ["| Test | Verdict | Runs | Failures | Flake rate (95% CI) | Evidence |",
               "|---|---|---:|---:|---|---|"]
-    for r in shown:
+    for r in shown[:MAX_ROWS]:
         lo, hi = r.interval
         rate = f"{r.flake_rate:.1%} ({lo:.1%}–{hi:.1%})" if r.flake_runs else "–"
         evidence = "; ".join(r.evidence[:3]) + (f"; +{len(r.evidence) - 3} more" if len(r.evidence) > 3 else "")
-        lines.append(f"| `{r.test}` | {LABELS[r.verdict]} | {r.runs} | {r.failures} | {rate} | {evidence} |")
+        lines.append(f"| {code(r.test)} | {LABELS[r.verdict]} | {r.runs} | {r.failures} | {rate} | {evidence} |")
+    if len(shown) > MAX_ROWS:
+        lines += ["", f"… and {len(shown) - MAX_ROWS} more."]
     return "\n".join(lines) + "\n"
 
 
@@ -72,7 +97,7 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
 
     ing = sub.add_parser("ingest", help="append JUnit XML results of one CI run to a history file")
-    ing.add_argument("reports", nargs="+", help="JUnit XML files")
+    ing.add_argument("reports", nargs="+", help="JUnit XML files or glob patterns (** for any depth)")
     ing.add_argument("--history", required=True, help="JSON Lines history file (created if missing)")
     ing.add_argument("--commit", required=True)
     ing.add_argument("--run", required=True, help="CI run id (e.g. GITHUB_RUN_ID-GITHUB_RUN_ATTEMPT)")
@@ -81,7 +106,7 @@ def main(argv=None):
     ana = sub.add_parser("analyze", help="classify tests in a history file")
     ana.add_argument("history", nargs="+", help="history files or directories of *.jsonl files")
     ana.add_argument("--format", choices=["md", "json"], default="md")
-    ana.add_argument("--all", action="store_true", help="also list passing tests")
+    ana.add_argument("--all", action="store_true", help="also list passing and no longer flaky tests")
     ana.add_argument("--fail-on-flaky", action="store_true", help="exit 1 if any test is proven flaky")
 
     prn = sub.add_parser("prune", help="keep only the newest runs per environment in a history directory")
@@ -94,7 +119,7 @@ def main(argv=None):
     bf.add_argument("--artifact", default=r"junit|test", help="regex for artifact names (default: junit|test)")
     bf.add_argument("--env", help="one environment label for all artifacts (default: the artifact name)")
     bf.add_argument("--workflow", help="workflow file name or id, e.g. ci.yml")
-    bf.add_argument("--branch", help="only runs on this branch")
+    bf.add_argument("--branch", help="only runs on this branch (default: the default branch; '*' for all branches)")
     bf.add_argument("--max-runs", type=int, default=100)
 
     prc = sub.add_parser("pr-comment", help="explain this run's failures using the recorded history")
@@ -124,35 +149,39 @@ def main(argv=None):
               + (f", {len(problems)} artifact(s) failed" if problems else ""))
         return 1 if problems else 0
     if args.command == "pr-comment":
-        body = explain_failures(load_history(args.history), load_history([args.current]))
+        current = load_history([args.current])
+        body = explain_failures(load_history(args.history), current)
         print(body, end="")
         if args.post:
             with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
                 number = json.load(f)["pull_request"]["number"]
             upsert_comment(os.environ.get("GITHUB_API_URL", "https://api.github.com"),
-                           os.environ["GITHUB_REPOSITORY"], number, os.environ["FLAPLOG_TOKEN"], body)
+                           os.environ["GITHUB_REPOSITORY"], number, os.environ["FLAPLOG_TOKEN"], body,
+                           create=bool(failed_tests(current)))  # no comment on a PR that never failed
         return 0
     if args.command == "ingest":
-        n = 0
         with open(args.history, "a", encoding="utf-8") as out:
-            for path in args.reports:
-                for rec in read_junit(path, args.commit, args.run, args.env):
-                    out.write(json.dumps(rec) + "\n")
-                    n += 1
-        print(f"{args.history}: +{n} results")
+            n, files = ingest(args.reports, out, args.commit, args.run, args.env)
+        if not files:
+            print(f"no readable JUnit files match {' '.join(args.reports)}", file=sys.stderr)
+            return 1
+        print(f"{args.history}: +{n} results from {files} file(s)")
         return 0
 
     try:
-        reports = analyse(load_history(args.history))
+        history = load_history(args.history)
+        reports = analyse(history)
     except (OSError, ValueError, KeyError) as e:
         print(f"{' '.join(args.history)}: {e}", file=sys.stderr)
         return 1
     if args.format == "json":
-        print(json.dumps({"red_build_probability": round(red_build_probability(reports), 4),
+        runs, red, _ = flaky_runs(history, reports)
+        print(json.dumps({"runs": runs, "runs_with_flaky_failures": red,
+                          "red_build_probability": round(red_build_probability(reports), 4),
                           "tests": [r.to_dict() for r in reports
-                                    if args.all or r.verdict != "passing"]}, indent=2))
+                                    if args.all or r.verdict not in ("passing", "recovered")]}, indent=2))
     else:
-        print(markdown(reports, args.all), end="")
+        print(markdown(reports, history, args.all), end="")
     return 1 if args.fail_on_flaky and any(r.verdict == "proven_flaky" for r in reports) else 0
 
 

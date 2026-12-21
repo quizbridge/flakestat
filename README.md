@@ -1,10 +1,35 @@
 # flaplog
 
-[![CI](https://github.com/tarisoy/flaplog/actions/workflows/ci.yml/badge.svg)](https://github.com/tarisoy/flaplog/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![Python 3.10–3.13](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue)
+[![CI](https://github.com/tarisoy/flaplog/actions/workflows/ci.yml/badge.svg)](https://github.com/tarisoy/flaplog/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/tarisoy/flaplog/blob/main/LICENSE) ![Python 3.10–3.13](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue)
 
 Find the flaky tests in your CI history — with evidence and confidence intervals, not guesswork.
 
-> Status: early development (0.0.x). CLI and GitHub Action work and are tested; not on PyPI yet — install from GitHub. Feedback and real-world CI data are very welcome. See [docs/PROGRESS.md](docs/PROGRESS.md).
+A *flaky* test sometimes passes and sometimes fails although nobody changed the code. flaplog reads the test reports your CI already writes, remembers them, and tells you which failures are real and which are only flaky.
+
+> Status: early development (0.1). CLI and GitHub Action work and are tested. Feedback and real-world CI data are very welcome. See [docs/PROGRESS.md](https://github.com/tarisoy/flaplog/blob/main/docs/PROGRESS.md).
+
+## Quick start
+
+In GitHub Actions, add [one step](#github-action) after your tests. To try it on your own computer, run the tests twice on the same commit and compare:
+
+```bash
+pip install flaplog
+pytest --junitxml=first.xml
+pytest --junitxml=second.xml
+flaplog ingest first.xml  --history history.jsonl --commit abc123 --run 1
+flaplog ingest second.xml --history history.jsonl --commit abc123 --run 2
+flaplog analyze history.jsonl
+```
+
+If `test_timeout` failed once and passed once, the report says:
+
+> 2 tests, 1 flaky. Flaky tests failed in **1 of 2** recorded runs (50.0%, 95% CI 9.5%–90.5%).
+>
+> | Test | Verdict | Runs | Failures | Flake rate (95% CI) | Evidence |
+> |---|---|---:|---:|---|---|
+> | `tests.test_api::test_timeout` | flaky (proven) | 2 | 1 | 50.0% (9.5%–90.5%) | abc123: 1 pass, 1 fail |
+
+The wide interval is the point: two runs prove that the test is flaky, but say little about how often.
 
 ## Why
 
@@ -12,14 +37,19 @@ Flaky tests are a maintainer tax: contributors see red CI on correct pull reques
 
 | Verdict | Meaning |
 |---|---|
-| **flaky (proven)** | The same commit, in the same CI environment, both passed and failed. Same code, same setup, different result. |
-| **flaky (suspected)** | A failure on one commit with passes on the commits right before and after it, never repeated. |
+| **flaky (proven)** | The same commit, in the same CI environment, both passed and failed in different runs. Same code, same setup, different result. |
+| **flaky (suspected)** | A failure on one commit with passes on the commits right before and after it, never repeated — unless five or more tests did so together, which is a broken commit. |
+| **no longer flaky** | Was flaky, but has passed so often since its last flake that it would have failed again by now (see below). |
 | **failing** | The latest result in some environment is a failure — probably a real bug, not flakiness. |
 | **passing** | Everything else, including failures that were later fixed. |
 
 Environments (OS, Python version, matrix job) are kept apart, so a test that only fails on Windows is reported as failing, not flaky.
 
-For each flaky test, flaplog estimates the **flake rate** — how often it fails on code where it can pass — with a 95% Wilson interval, and reports the **chance that a run with no real bug goes red** because of flaky tests: `1 − Π(1 − pᵢ)`, assuming independent flakes.
+For each flaky test, flaplog estimates the **flake rate** — how often it fails on code where it can pass — with a 95% Wilson interval, and reports in how many recorded runs a flaky test failed. When five or more tests flake in the same run, the report points to that run: an outage is one problem, not fifty flaky tests.
+
+A fixed test should not stay on the list for ever. flaplog takes a cautious estimate of the old flake rate (the lower end of its 95% interval) and drops the test once the clean streak since the last flake had less than a 5% chance at that rate. In simulations of 1,000 runs, 1–3.5% of tests that were still flaky were dropped too early; a test that flaked in 10% of runs needs about 40 clean runs, one at 2% about 260.
+
+Two results under one name in a single run are not counted as proof, because they are usually two different tests. Retries reported by Maven Surefire or Gradle (`<flakyFailure>`) are.
 
 ## GitHub Action
 
@@ -32,7 +62,7 @@ permissions:
 
 steps:
   - run: pytest --junitxml=reports/junit.xml
-  - uses: tarisoy/flaplog@main
+  - uses: tarisoy/flaplog@v0.1.0
     if: always()                       # record failures too
     with:
       junit: reports/*.xml
@@ -42,7 +72,7 @@ steps:
       # fail-on-flaky: "true"
 ```
 
-On push events the run is recorded. On pull requests nothing is pushed (fork PRs can't, and unmerged code should not shape the history); the history is only read, and with `comment: "true"` flaplog posts one comment, updated on every run, that separates **new failures** from **known flaky tests**:
+Runs of the default branch are recorded. On pull requests and other branches nothing is pushed (fork PRs can't, and unmerged code should not shape the history; set `record: "true"` to record anyway); the history is only read, and with `comment: "true"` flaplog posts one comment as soon as a test fails, updated on every run, that separates **new failures** from **known flaky tests**:
 
 > 1 test(s) failed in this run: 1 known flaky, 0 other.
 > Every failure is a known flaky test, so this PR is probably not the cause. Re-run the job.
@@ -51,12 +81,14 @@ On push events the run is recorded. On pull requests nothing is pushed (fork PRs
 > |---|---|---|
 > | `tests.test_api::test_timeout` | known flaky (proven) | fails 33% of runs (95% CI 6%–79%) on code where it can pass |
 
+All inputs are described in [`action.yml`](https://github.com/tarisoy/flaplog/blob/main/action.yml). The action needs Python 3.10+ on the runner (GitHub's own runners have it) and installs nothing.
+
 Re-running a failed job is what turns a suspicion into proof: if the rerun of the same commit passes, the test is reported as proven flaky.
 
 ## Command line
 
 ```bash
-pip install git+https://github.com/tarisoy/flaplog
+pip install flaplog
 
 # after each CI run (or rerun), append its JUnit XML results
 flaplog ingest reports/*.xml --history history.jsonl \
@@ -65,22 +97,23 @@ flaplog ingest reports/*.xml --history history.jsonl \
 # report
 flaplog analyze history.jsonl              # Markdown table
 flaplog analyze history.jsonl --format json
-flaplog analyze history.jsonl --fail-on-flaky   # exit 1 if any test is proven flaky
+flaplog analyze history.jsonl --fail-on-flaky   # exit 1 if any test is proven flaky and still is
 flaplog prune history/ --keep-runs 1000         # keep the newest runs per environment folder
 
 # start with data: read JUnit XML artifacts from past GitHub Actions runs
 FLAPLOG_TOKEN=... flaplog backfill --repo owner/name --out history/ --artifact 'junit' --max-runs 200
 ```
 
-`backfill` uses each artifact's name as the environment label (or `--env`), skips expired artifacts and files it already wrote, and never sends the token to the storage host that artifact downloads redirect to.
+`backfill` reads runs of the default branch (`--branch` for another, `'*'` for all) but never of pull requests, uses each artifact's name as the environment label (or `--env`), counts the artifacts of re-run jobs as separate runs, skips expired artifacts and files it already wrote, and never sends the token to the storage host that artifact downloads redirect to.
 
 Any test runner that writes JUnit XML works (pytest `--junitxml`, Maven Surefire, Jest with jest-junit, `go-junit-report`, ...).
 
-Example report:
+## Known limits
 
-| Test | Verdict | Runs | Failures | Flake rate (95% CI) | Evidence |
-|---|---|---:|---:|---|---|
-| `tests.test_api::test_timeout` | flaky (proven) | 2 | 1 | 50.0% (9.5%–90.5%) | abc123: 1 pass, 1 fail |
+- Tried on this repository's own CI and on simulated data, not yet on a large project.
+- A test that fails only when others run before it is reported as flaky; flaplog does not look for the cause.
+- "Five or more tests together" as the sign of a shared cause is a rule of thumb.
+- The action and `backfill` are for GitHub. The other commands work with any CI that writes JUnit XML.
 
 ## Name and similar tools
 
@@ -95,7 +128,7 @@ one comment that says which failures are already known to be flaky.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md).
+See [CONTRIBUTING.md](https://github.com/tarisoy/flaplog/blob/main/CONTRIBUTING.md). Security issues: [SECURITY.md](https://github.com/tarisoy/flaplog/blob/main/SECURITY.md).
 
 ## License
 

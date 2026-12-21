@@ -6,7 +6,7 @@ branding:
 
 inputs:
   junit:
-    description: Glob of JUnit XML report files, e.g. "reports/**/*.xml"
+    description: Glob of JUnit XML report files, e.g. "reports/**/*.xml"; several can be separated by spaces or lines
     required: true
   env:
     description: Label for this job or matrix entry (e.g. ubuntu-py3.12). Results from different labels are never mixed.
@@ -15,13 +15,13 @@ inputs:
     description: Branch that stores the test history
     default: flaplog-data
   fail-on-flaky:
-    description: Fail the step if any test is proven flaky
+    description: Fail the step if any test is proven flaky and has not stopped flaking since
     default: "false"
   record:
-    description: '"auto" (record on push and other non-PR events), "true" or "false"'
+    description: '"auto" (record runs of the default branch), "true" (always) or "false"'
     default: auto
   comment:
-    description: On pull requests, post a comment saying which failures are known flaky (needs pull-requests write permission)
+    description: On pull requests, if tests failed, post a comment saying which failures are known flaky (needs pull-requests write permission)
     default: "false"
   keep-runs:
     description: Runs to keep per environment on the data branch; older ones are deleted ("0" keeps everything)
@@ -38,9 +38,6 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Install flaplog
-      shell: bash
-      run: python3 -m pip install --quiet "${{ github.action_path }}"
     - name: Record results and report
       id: record
       shell: bash
@@ -53,4 +50,5 @@ runs:
         FS_COMMENT: ${{ inputs.comment }}
         FS_KEEP_RUNS: ${{ inputs.keep-runs }}
         FS_TOKEN: ${{ inputs.token }}
+        FS_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: bash "${{ github.action_path }}/scripts/record.sh"

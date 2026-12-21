@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from flaplog import analyse, red_build_probability, wilson
+from flaplog import analyse, flaky_runs, red_build_probability, wilson
+from flaplog.analysis import _recovered
 from flaplog.cli import main
 from flaplog.junit import read_junit
 
@@ -32,6 +33,75 @@ def test_same_commit_pass_and_fail_is_proven_flaky():
     assert r.verdict == "proven_flaky"
     assert (r.flake_failures, r.flake_runs) == (1, 3)
     assert r.evidence == ["c1: 1 pass, 1 fail"]
+
+
+def test_two_tests_with_the_same_name_are_not_proof():
+    # one run, one name, two results: usually two tests; calling that "proven" would be a false claim
+    r = by_test([rec("t", "c1", "pass"), rec("t", "c1", "fail")])["t"]
+    assert (r.verdict, r.runs, r.failures) == ("failing", 1, 1)
+
+
+def test_retries_inside_the_test_runner_are_proof(tmp_path):
+    # Maven Surefire: failed twice, then passed, in one run
+    xml = tmp_path / "TEST-a.xml"
+    xml.write_text('<testsuite><testcase classname="A" name="x"><flakyFailure message="m"/><flakyError message="n"/>'
+                   '</testcase><testcase classname="A" name="y"><failure/><rerunFailure/></testcase></testsuite>')
+    records = list(read_junit(xml, "c1", "7"))
+    assert [(r["test"], r["outcome"], r.get("attempt")) for r in records] == [
+        ("A::x", "fail", 1), ("A::x", "fail", 2), ("A::x", "pass", 3), ("A::y", "fail", None)]
+    reports = by_test(records)
+    assert reports["A::x"].verdict == "proven_flaky" and reports["A::x"].flake_rate == pytest.approx(2 / 3)
+    assert reports["A::y"].verdict == "failing"
+
+
+def test_a_fixed_test_is_no_longer_flaky(tmp_path, capsys):
+    flake = [rec("t", "c0", "fail", run="0-1"), rec("t", "c0", "pass", run="0-2")]
+    clean = [rec("t", f"c{i}", "pass", run=str(i)) for i in range(1, 60)]
+    # 1 flake in 1 run: 95% interval starts at 0.21, and (1 - 0.21)^n < 0.05 from n = 13
+    assert by_test(flake + clean[:11])["t"].verdict == "proven_flaky"
+    r = by_test(flake + clean[:12])["t"]
+    assert r.verdict == "recovered" and r.evidence == ["flaky earlier, no flake in the last 13 runs"]
+    assert red_build_probability([r]) == 0
+
+    hist = tmp_path / "h.jsonl"
+    hist.write_text("".join(json.dumps(x) + "\n" for x in flake + clean))
+    assert main(["analyze", str(hist), "--fail-on-flaky"]) == 0  # does not fail the build for ever
+    assert "0 flaky, 1 no longer flaky" in capsys.readouterr().out
+    # still flaky on another system: judged there, with the rate of that system
+    windows = [rec("t", "c0", "fail", "win", "0-1"), rec("t", "c0", "pass", "win", "0-2")]
+    r = by_test(flake + clean + windows)["t"]
+    assert r.verdict == "proven_flaky" and (r.flake_failures, r.flake_runs) == (1, 2)
+
+
+def test_still_flaky_tests_are_rarely_called_fixed():
+    rng = random.Random(5)
+    for p in (0.02, 0.1, 0.5):
+        wrong = 0
+        for _ in range(400):
+            outcomes = ["fail" if rng.random() < p else "pass" for _ in range(600)]
+            wrong += "fail" in outcomes and bool(_recovered(outcomes))
+        assert wrong / 400 < 0.05
+
+
+def test_a_broken_commit_is_not_many_flaky_tests():
+    def history(tests):
+        return [rec(f"t{t}", c, o, run=c) for c, o in [("c1", "pass"), ("c2", "fail"), ("c3", "pass")] for t in range(tests)]
+    assert {r.verdict for r in analyse(history(4))} == {"suspected_flaky"}
+    assert {r.verdict for r in analyse(history(5))} == {"passing"}
+
+
+def test_an_outage_counts_as_one_red_run(tmp_path, capsys):
+    # 50 tests fail together in 1 of 21 runs and pass on the rerun
+    history = [rec(f"t{t}", f"c{i}", "fail" if i == 7 else "pass", run=f"{i}-1") for i in range(20) for t in range(50)]
+    history += [rec(f"t{t}", "c7", "pass", run="7-2") for t in range(50)]
+    reports = analyse(history)
+    assert flaky_runs(history, reports) == (21, 1, [("", "7-1", 50)])
+    assert red_build_probability(reports) > 0.9  # what assuming independence would claim
+    hist = tmp_path / "h.jsonl"
+    hist.write_text("".join(json.dumps(x) + "\n" for x in history))
+    main(["analyze", str(hist)])
+    out = capsys.readouterr().out
+    assert "**1 of 21** recorded runs (4.8%" in out and "50 tests flaked together in run 7-1" in out
 
 
 def test_different_environments_are_not_mixed():
@@ -113,6 +183,19 @@ def test_cli_end_to_end(tmp_path, capsys):
     data = json.loads(capsys.readouterr().out)
     assert data["tests"][0]["test"] == "tests.test_api::test_timeout"
     assert data["red_build_probability"] == 0.5
+
+
+def test_ingest_expands_patterns_and_survives_broken_files(tmp_path, capsys):
+    (tmp_path / "a" / "b").mkdir(parents=True)
+    (tmp_path / "a" / "b" / "ok.xml").write_text(FIXTURE.read_text())
+    (tmp_path / "a" / "cut.xml").write_text("<testsuite><testcase")
+    hist = str(tmp_path / "h.jsonl")
+    args = ["--history", hist, "--commit", "abc", "--run", "1"]
+    assert main(["ingest", str(tmp_path / "**" / "*.xml"), *args]) == 0
+    captured = capsys.readouterr()
+    assert "+4 results from 1 file(s)" in captured.out and "warning:" in captured.err and "cut.xml" in captured.err
+    assert main(["ingest", str(tmp_path / "none-*.xml"), *args]) == 1
+    assert "no readable JUnit files" in capsys.readouterr().err
 
 
 def test_prune_keeps_newest_runs_per_environment(tmp_path, capsys):

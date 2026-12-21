@@ -8,6 +8,24 @@ Working notes so any session can pick up where the last one stopped. Newest firs
 - Repository starts **private**; the owner makes it public when v0.1 is ready.
 - Feature work happens on branches. Merging to `main`, releases, PyPI and replies to issues need the owner's yes.
 
+## 2026-12-22 — Ready for 0.1.0 (branch `release-0.1.0`)
+
+- PyPI pending publisher registered by the owner's account `tarisoy` (workflow `release.yml`, environment `pypi`). CI job `package` builds, checks and installs the wheel. `release.yml` stops when the tag and the package version differ.
+- The first macOS CI run was cancelled by GitHub ("not acquired by Runner", capacity), not by our code.
+- Next: owner approves tag `v0.1.0`; the README already uses `tarisoy/flaplog@v0.1.0`, so merge and tag together.
+
+## 2026-12-21 — Honest evidence (branch `honest-evidence`)
+
+Method: look for ways the report can claim something that is not true, reproduce each, fix with a test. See CHANGELOG for the list.
+
+- `analysis.py`: one outcome per test, run and attempt; `_recovered()` (rule checked by simulation in `test_still_flaky_tests_are_rarely_called_fixed`); `TOGETHER = 5` for shared causes; `flaky_runs()` counts runs instead of multiplying rates. `red_build_probability()` stays in the JSON output.
+- `record.sh`: runs flaplog from the action's files (no pip), bash 3.2 compatible, token passed through `GIT_CONFIG_*` instead of the command line, `GITHUB_SERVER_URL` respected. CI job `action` runs it on macOS and Windows.
+- 46 tests.
+
+Known gaps:
+- Which API order GitHub uses for artifacts of re-run jobs is not relied on (sorted by id), but the case has only been tested against a fake API.
+- `TOGETHER` is a rule of thumb; needs real CI data from a larger project.
+
 ## 2026-12-20 — renamed to flaplog (branch `rename-to-flaplog`)
 
 - `flakestat` is taken on PyPI by an unrelated project with the same purpose (rowhitswami/flakestat). Searched alternatives: `flaketrail`, `flakeledger`, `flakecourt`, `testwitness`, `flipwitness` all exist on GitHub as flaky-test or test-evidence projects; `flaplog` had no GitHub repository and no PyPI project (checked 2026-12-20).

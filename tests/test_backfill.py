@@ -23,9 +23,10 @@ def zipped(xml):
 
 @pytest.fixture
 def github():
-    """Fake GitHub API: two runs of the same commit (red, then green) plus one older run."""
+    """Fake GitHub API: two runs of the same commit (red, then green), one older run, one pull request run."""
     state = {"requests": []}
     runs = [  # newest first, as the API returns them
+        {"id": 40, "run_attempt": 1, "head_sha": "pr", "event": "pull_request"},
         {"id": 30, "run_attempt": 1, "head_sha": "abc"},
         {"id": 20, "run_attempt": 1, "head_sha": "abc"},
         {"id": 10, "run_attempt": 1, "head_sha": "old"},
@@ -37,12 +38,14 @@ def github():
         10: [{"name": "junit-linux", "expired": True, "archive_download_url": "/dl/10"}],
     }
     blobs = {"/blob/30.zip": zipped(GREEN), "/blob/20.zip": zipped(FIXTURE)}
-    state["blobs"] = blobs
+    state["blobs"], state["artifacts"] = blobs, artifacts
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             state["requests"].append((self.path, self.headers.get("Authorization")))
             path = self.path.split("?")[0]
+            if path == "/repos/o/r":
+                return self._json({"default_branch": "main"})
             if path == "/repos/o/r/actions/runs":
                 return self._json({"workflow_runs": runs})
             if path.endswith("/artifacts"):
@@ -100,6 +103,31 @@ def test_backfill_builds_history_and_proves_flakiness(github, tmp_path, monkeypa
     assert main(["backfill", "--repo", "o/r", "--out", str(out)]) == 0
     assert "0 run file(s) written" in capsys.readouterr().out
     assert not any(p.startswith(("/dl/", "/blob/")) for p, _ in github["requests"])
+
+
+def test_rerun_artifacts_of_one_run_are_both_used(github, tmp_path, monkeypatch, capsys):
+    # "Re-run failed jobs" lists the artifact twice under the same name; the older one was dropped before
+    monkeypatch.setenv("GITHUB_API_URL", github["base"])
+    github["artifacts"][30] = []
+    github["artifacts"][20] = [
+        {"id": 2, "name": "junit-linux", "expired": False, "archive_download_url": "/dl/30"},
+        {"id": 1, "name": "junit-linux", "expired": False, "archive_download_url": "/dl/20"}]
+    out = tmp_path / "h"
+    assert main(["backfill", "--repo", "o/r", "--out", str(out)]) == 0
+    assert sorted(p.name for p in out.rglob("*.jsonl")) == ["20-1.jsonl", "20-2.jsonl"]
+    capsys.readouterr()
+    main(["analyze", str(out)])
+    assert "flaky (proven) | 2 | 1 |" in capsys.readouterr().out
+
+
+def test_only_the_default_branch_unless_asked(github, tmp_path, monkeypatch):
+    monkeypatch.setenv("GITHUB_API_URL", github["base"])
+    main(["backfill", "--repo", "o/r", "--out", str(tmp_path / "a")])
+    main(["backfill", "--repo", "o/r", "--out", str(tmp_path / "b"), "--branch", "release/1.x"])
+    main(["backfill", "--repo", "o/r", "--out", str(tmp_path / "c"), "--branch", "*"])
+    queries = [p.split("?")[1] for p, _ in github["requests"] if p.startswith("/repos/o/r/actions/runs?")]
+    assert [q.split("&branch=")[1].split("&")[0] if "&branch=" in q else None for q in queries] == [
+        "main", "release%2F1.x", None]
 
 
 def test_backfill_env_override(github, tmp_path, monkeypatch, capsys):

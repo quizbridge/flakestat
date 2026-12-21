@@ -8,6 +8,7 @@ import urllib.error
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from flaplog import scan as scanning
 from flaplog.analysis import analyse, flaky_runs, red_build_probability, wilson
 from flaplog.backfill import backfill
 from flaplog.compare import compare
@@ -136,6 +137,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="flaplog", description="Find flaky tests in CI history.")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    scn = sub.add_parser("scan", help="find unreliable CI jobs in any GitHub repository from its re-runs; nothing to set up")
+    scn.add_argument("repo", help="owner/name")
+    scn.add_argument("--max-runs", type=int, default=1000, help="newest completed runs to look at (default: 1000)")
+    scn.add_argument("--branch", help="only runs on this branch (default: all, pull requests included)")
+    scn.add_argument("--format", choices=["md", "json"], default="md")
+
     ing = sub.add_parser("ingest", help="append JUnit XML results of one CI run to a history file")
     ing.add_argument("reports", nargs="+", help="JUnit XML files or glob patterns (** for any depth)")
     ing.add_argument("--history", required=True, help="JSON Lines history file (created if missing)")
@@ -182,6 +189,20 @@ def main(argv=None):
     if args.command == "prune":
         removed = prune(Path(args.directory), args.keep_runs)
         print(f"{args.directory}: removed {removed} old run file(s)")
+        return 0
+    if args.command == "scan":
+        token = os.environ.get("FLAPLOG_TOKEN") or os.environ.get("GITHUB_TOKEN")
+        try:
+            result = scanning.scan(os.environ.get("GITHUB_API_URL", "https://api.github.com"), args.repo, token,
+                                   args.max_runs, args.branch, lambda text: print(f"{args.repo}: {text} ...", file=sys.stderr))
+        except urllib.error.URLError as e:
+            status = getattr(e, "code", None)
+            hint = {404: " (no such repository, or it is private: set FLAPLOG_TOKEN)", 401: " (the token is not valid)"}.get(status, "")
+            if status in (403, 429):
+                hint = " (rate limit: wait an hour, use a smaller --max-runs" + ("" if token else ", or set FLAPLOG_TOKEN to any GitHub token") + ")"
+            print(f"{args.repo}: GitHub API error: {getattr(e, 'reason', e)}{hint}", file=sys.stderr)
+            return 1
+        print(json.dumps(scanning.to_dict(result), indent=2) if args.format == "json" else scanning.markdown(result), end="")
         return 0
     if args.command == "backfill":
         token = os.environ.get("FLAPLOG_TOKEN") or os.environ.get("GITHUB_TOKEN")

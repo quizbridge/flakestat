@@ -2,13 +2,38 @@
 
 [![CI](https://github.com/tarisoy/flaplog/actions/workflows/ci.yml/badge.svg)](https://github.com/tarisoy/flaplog/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/tarisoy/flaplog/blob/main/LICENSE) ![Python 3.10–3.13](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue)
 
-Find the flaky tests in your CI history — with evidence and confidence intervals, not guesswork.
+**A red build should mean that something is broken.** flaplog tells you which failures come from the code and which come from luck, with evidence you can check and intervals that admit how little two runs prove.
 
-A *flaky* test sometimes passes and sometimes fails although nobody changed the code. flaplog reads the test reports your CI already writes, remembers them, and tells you which failures are real and which are only flaky.
+- **[`flaplog scan owner/repo`](#look-at-any-repository-now):** which CI jobs of any GitHub repository are unreliable. Nothing to set up.
+- **[The GitHub Action](#github-action):** which *tests* are flaky, and whether a pull request caused its own failures.
+- **[`flaplog compare`](#tests-that-call-a-language-model):** did a test that is allowed to fail now fail more often? For language models and anything else random.
 
-> Status: early development (0.1). CLI and GitHub Action work and are tested. Feedback and real-world CI data are very welcome. See [docs/PROGRESS.md](https://github.com/tarisoy/flaplog/blob/main/docs/PROGRESS.md).
+No service, no account: the history lives in your own repository.
 
-## Quick start
+> Status: early development (0.1). CLI and GitHub Action work and are tested. Feedback and real-world CI data are very welcome. See [docs/PROGRESS.md](https://github.com/tarisoy/flaplog/blob/main/docs/PROGRESS.md), and [ROADMAP.md](https://github.com/tarisoy/flaplog/blob/main/ROADMAP.md) for where this is going.
+
+## Look at any repository now
+
+> New since 0.1.0; until the next release install with `pip install git+https://github.com/tarisoy/flaplog`.
+
+```bash
+flaplog scan owner/repo
+```
+
+When a job fails and somebody presses "Re-run jobs", GitHub keeps both results. The same commit failed and then passed: proof of a flake that is already recorded for every repository that uses GitHub Actions. `scan` reads it and lists the jobs, how often each flaked (with a 95% interval), the step that failed, and the time it cost.
+
+Tried on a large JavaScript project in December 2026: 6,000 runs from 5 days, read in 4 minutes. In 61 runs (1.0%, 95% CI 0.8%–1.3%) a job failed and then passed on the same commit. Its first rows:
+
+> | Job | Flaked in runs | 95% CI | Failed run time | Failing step |
+> |---|---:|---:|---:|---|
+> | Linux tests | 17 of 209 | 5.1%–12.6% | 1 h 17 min | `Set up job` (22×); `Test` |
+> | Coverage | 16 of 179 | 5.6%–14.0% | 35 min | `Set up job` (20×) |
+
+The failing step is the news: most of these runs broke before any test had started, so fixing tests would not have helped.
+
+It is a lower bound: failures that nobody re-ran are not visible. Jobs that only report that others failed ("all checks passed?") are left out. Public repositories need no token, but GitHub allows only 60 requests an hour without one; set `FLAPLOG_TOKEN` to any token for more (`--max-runs 10000` takes about 100 requests, plus one per run that was run again).
+
+## Quick start for tests
 
 In GitHub Actions, add [one step](#github-action) after your tests. To try it on your own computer, run the tests twice on the same commit and compare:
 
@@ -129,6 +154,9 @@ pip install flaplog
 flaplog ingest reports/*.xml --history history.jsonl \
   --commit "$GITHUB_SHA" --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --env ubuntu-py3.12
 
+# unreliable jobs of any repository, from its re-runs
+flaplog scan owner/name --max-runs 5000
+
 # report
 flaplog analyze history.jsonl              # Markdown table
 flaplog analyze history.jsonl --format json
@@ -151,7 +179,8 @@ Any test runner that writes JUnit XML works (pytest `--junitxml`, Maven Surefire
 - "Five or more tests together" as the sign of a shared cause is a rule of thumb.
 - `compare` treats results as independent. A hosted model that is better on some days than on others, or an outage, can look like a drop. Checking every run at 5% also means a false alarm now and then, and re-running until it passes defeats the check.
 - `compare` has been tried on simulated data and with pytest-repeat, not yet on a real model's test suite.
-- The action and `backfill` are for GitHub. The other commands work with any CI that writes JUnit XML.
+- `scan` cannot tell a flake from an outside cause that was fixed between the two attempts (a server that was down, for example).
+- The action, `scan` and `backfill` are for GitHub. The other commands work with any CI that writes JUnit XML.
 
 ## Name and similar tools
 

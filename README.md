@@ -1,10 +1,10 @@
 # flaplog
 
-[![CI](https://github.com/tarisoy/flaplog/actions/workflows/ci.yml/badge.svg)](https://github.com/tarisoy/flaplog/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![Python 3.10–3.13](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue)
+[![CI](https://github.com/tarisoy/flaplog/actions/workflows/ci.yml/badge.svg)](https://github.com/tarisoy/flaplog/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/tarisoy/flaplog/blob/main/LICENSE) ![Python 3.10–3.13](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue)
 
 Find the flaky tests in your CI history — with evidence and confidence intervals, not guesswork.
 
-> Status: early development (0.0.x). CLI and GitHub Action work and are tested; not on PyPI yet — install from GitHub. Feedback and real-world CI data are very welcome. See [docs/PROGRESS.md](docs/PROGRESS.md).
+> Status: early development (0.1). CLI and GitHub Action work and are tested. Feedback and real-world CI data are very welcome. See [docs/PROGRESS.md](https://github.com/tarisoy/flaplog/blob/main/docs/PROGRESS.md).
 
 ## Why
 
@@ -37,7 +37,7 @@ permissions:
 
 steps:
   - run: pytest --junitxml=reports/junit.xml
-  - uses: tarisoy/flaplog@main
+  - uses: tarisoy/flaplog@v0.1.0
     if: always()                       # record failures too
     with:
       junit: reports/*.xml
@@ -63,7 +63,7 @@ Re-running a failed job is what turns a suspicion into proof: if the rerun of th
 ## Command line
 
 ```bash
-pip install git+https://github.com/tarisoy/flaplog
+pip install flaplog
 
 # after each CI run (or rerun), append its JUnit XML results
 flaplog ingest reports/*.xml --history history.jsonl \
@@ -102,7 +102,7 @@ one comment that says which failures are already known to be flaky.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md).
+See [CONTRIBUTING.md](https://github.com/tarisoy/flaplog/blob/main/CONTRIBUTING.md). Security issues: [SECURITY.md](https://github.com/tarisoy/flaplog/blob/main/SECURITY.md).
 
 ## License
 

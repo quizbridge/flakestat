@@ -61,3 +61,22 @@ jobs:
           record: "false"
       - shell: bash
         run: grep "tests.test_api::test_timeout" "${{ steps.flaplog.outputs.report }}"
+
+  # The package as users get it: built, checked for PyPI, installed and run outside the source folder.
+  package:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install build twine
+      - run: python -m build
+      - run: twine check --strict dist/*
+      - run: pip install dist/*.whl
+      - working-directory: ${{ runner.temp }}
+        run: |
+          flaplog ingest "$GITHUB_WORKSPACE"/tests/**/run*.xml --history history.jsonl --commit abc --run 1 --env test
+          flaplog analyze history.jsonl

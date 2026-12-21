@@ -8,6 +8,12 @@ Working notes so any session can pick up where the last one stopped. Newest firs
 - Repository starts **private**; the owner makes it public when v0.1 is ready.
 - Feature work happens on branches. Merging to `main`, releases, PyPI and replies to issues need the owner's yes.
 
+## 2026-12-22 — Ready for 0.1.0 (branch `release-0.1.0`)
+
+- PyPI pending publisher registered by the owner's account `tarisoy` (workflow `release.yml`, environment `pypi`). CI job `package` builds, checks and installs the wheel. `release.yml` stops when the tag and the package version differ.
+- The first macOS CI run was cancelled by GitHub ("not acquired by Runner", capacity), not by our code.
+- Next: owner approves tag `v0.1.0`; the README already uses `tarisoy/flaplog@v0.1.0`, so merge and tag together.
+
 ## 2026-12-21 — Honest evidence (branch `honest-evidence`)
 
 Method: look for ways the report can claim something that is not true, reproduce each, fix with a test. See CHANGELOG for the list.

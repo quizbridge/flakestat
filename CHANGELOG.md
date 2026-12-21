@@ -2,7 +2,9 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org/) once it reaches 0.1.0.
 
-## Unreleased
+## 0.1.0
+
+First release on PyPI.
 
 - Fixed: two tests with the same name in one run were reported as "proven flaky".
 - Fixed: a test stayed flaky for ever after it was fixed (and kept `fail-on-flaky` red). New verdict: no longer flaky.
@@ -13,7 +15,7 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 - Added: retries reported by Maven Surefire / Gradle count as proof; the action works on macOS and Windows runners and no longer runs pip; no PR comment while everything passes.
 - Renamed from `flakestat` to `flaplog` (package, command, action, `FLAPLOG_TOKEN`, data branch `flaplog-data`), because `flakestat` is taken on PyPI by an unrelated project. Workflows using `tarisoy/flakestat@main` should switch to `tarisoy/flaplog@main`.
 
-First public development version. See [docs/PROGRESS.md](docs/PROGRESS.md) for details and known gaps.
+See [docs/PROGRESS.md](docs/PROGRESS.md) for details and known gaps.
 
 - Verdicts: proven / suspected flaky, failing, passing; environments kept apart.
 - Flake rate with 95% Wilson interval; red-build probability.

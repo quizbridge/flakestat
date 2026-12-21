@@ -9,6 +9,14 @@ description = "Find flaky tests in CI history with statistics, not guesswork"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
+keywords = ["flaky-tests", "junit", "ci", "github-actions", "testing"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Programming Language :: Python :: 3",
+    "Intended Audience :: Developers",
+    "Topic :: Software Development :: Testing",
+]
 dependencies = []
 
 [project.optional-dependencies]
@@ -19,6 +27,8 @@ flaplog = "flaplog.cli:main"
 
 [project.urls]
 Repository = "https://github.com/tarisoy/flaplog"
+Changelog = "https://github.com/tarisoy/flaplog/blob/main/CHANGELOG.md"
+Issues = "https://github.com/tarisoy/flaplog/issues"
 
 [tool.setuptools.dynamic]
 version = { attr = "flaplog.__version__" }

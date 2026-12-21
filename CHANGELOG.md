@@ -4,6 +4,9 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 
 ## Unreleased
 
+- Added: `flaplog compare` and the action inputs `compare` and `fail-on-drop`: did pass rates drop compared with earlier runs? For tests that are not expected to pass every time, such as calls to a language model.
+- Added: repetitions by pytest-repeat (`test_x[3-10]`) are recorded as results of one test instead of as ten tests.
+
 ## 0.1.0
 
 First release on PyPI.

@@ -70,6 +70,7 @@ steps:
       comment: "true"                  # on PRs: say which failures are known flaky
       # keep-runs: "1000"              # per environment; older runs are deleted
       # fail-on-flaky: "true"
+      # fail-on-drop: "true"           # for tests that call a language model, see below
 ```
 
 Runs of the default branch are recorded. On pull requests and other branches nothing is pushed (fork PRs can't, and unmerged code should not shape the history; set `record: "true"` to record anyway); the history is only read, and with `comment: "true"` flaplog posts one comment as soon as a test fails, updated on every run, that separates **new failures** from **known flaky tests**:
@@ -85,6 +86,40 @@ All inputs are described in [`action.yml`](https://github.com/tarisoy/flaplog/bl
 
 Re-running a failed job is what turns a suspicion into proof: if the rerun of the same commit passes, the test is reported as proven flaky.
 
+## Tests that call a language model
+
+> New since 0.1.0; until the next release use `tarisoy/flaplog@main`, or `pip install git+https://github.com/tarisoy/flaplog`.
+
+A test that asks a model a question will not pass every time, so "failed" says little. The useful question is whether it fails **more often than before** — after you changed the prompt, the model or the code. `flaplog compare` answers that from the history it already keeps:
+
+```yaml
+  - run: pip install pytest-repeat
+  - run: pytest tests/llm --count 25 --junitxml=reports/llm.xml
+    continue-on-error: true            # single failures are expected; flaplog decides
+  - uses: tarisoy/flaplog@main
+    with:
+      junit: reports/llm.xml
+      env: my-model                    # results of different models are never mixed
+      fail-on-drop: "true"             # or compare: "true" to report only
+```
+
+> This run against the 3 earlier runs: **the pass rate dropped**.
+>
+> | Test | Before | Now | Change in points (95% CI) | p | |
+> |---|---:|---:|---:|---:|---|
+> | **all 2 tests** | 92.0% | 66.0% | -26 (-40 to -12) | <0.001 | **dropped** |
+> | `test_bot::test_answer[tariff]` | 68/75 (91%) | 12/25 (48%) | -43 (-61 to -22) | <0.001 | **dropped** |
+> | `test_bot::test_answer[roaming]` | 70/75 (93%) | 21/25 (84%) | -9 (-28 to +3) | 0.156 | |
+
+(simulated data.) `roaming` went from 93% to 84% and is still not called a drop: with 25 answers, a difference like that is often just luck.
+
+- **Baseline:** the newest 20 recorded runs of the same `env` (`--last` on the command line). With no history yet, the first run passes.
+- **Method:** Fisher's exact test per test, and an exact stratified test for all tests together, which finds a small drop spread over many questions even if each is asked only once per run. If nothing changed and results are independent, the chance of any false alarm in a run is at most 5%.
+- **Repeats:** repetitions by pytest-repeat are recognised as one test. With other runners, write one report per repetition (`r1.xml`, `r2.xml`, ...); every result counts.
+- **No result is not a pass:** with `fail-on-drop`, the step also fails if the tests wrote no report or were all skipped (for example because the API key is missing).
+
+It does not call a model or judge answers; your tests do that. If you want a fixed bar inside one run ("at least 8 of 10"), a plugin such as [sik-stochastic-tests](https://pypi.org/project/sik-stochastic-tests/) does that.
+
 ## Command line
 
 ```bash
@@ -98,6 +133,7 @@ flaplog ingest reports/*.xml --history history.jsonl \
 flaplog analyze history.jsonl              # Markdown table
 flaplog analyze history.jsonl --format json
 flaplog analyze history.jsonl --fail-on-flaky   # exit 1 if any test is proven flaky and still is
+flaplog compare --history history/ --current this-run.jsonl --fail-on-drop   # pass rates, see above
 flaplog prune history/ --keep-runs 1000         # keep the newest runs per environment folder
 
 # start with data: read JUnit XML artifacts from past GitHub Actions runs
@@ -113,6 +149,8 @@ Any test runner that writes JUnit XML works (pytest `--junitxml`, Maven Surefire
 - Tried on this repository's own CI and on simulated data, not yet on a large project.
 - A test that fails only when others run before it is reported as flaky; flaplog does not look for the cause.
 - "Five or more tests together" as the sign of a shared cause is a rule of thumb.
+- `compare` treats results as independent. A hosted model that is better on some days than on others, or an outage, can look like a drop. Checking every run at 5% also means a false alarm now and then, and re-running until it passes defeats the check.
+- `compare` has been tried on simulated data and with pytest-repeat, not yet on a real model's test suite.
 - The action and `backfill` are for GitHub. The other commands work with any CI that writes JUnit XML.
 
 ## Name and similar tools

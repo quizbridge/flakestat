@@ -10,6 +10,7 @@ from pathlib import Path
 
 from flaplog.analysis import analyse, flaky_runs, red_build_probability, wilson
 from flaplog.backfill import backfill
+from flaplog.compare import compare
 from flaplog.junit import read_junit
 from flaplog.pr import code, explain_failures, failed_tests, upsert_comment
 
@@ -92,6 +93,45 @@ def markdown(reports, history, show_all=False):
     return "\n".join(lines) + "\n"
 
 
+def compare_markdown(c):
+    lines = ["# flaplog pass rates", ""]
+    if not c.changes:
+        return "\n".join(lines + ["Nothing to compare: no test of this run has earlier results in the same environment."]) + "\n"
+    runs = f"{c.baseline_runs} earlier run" + ("s" if c.baseline_runs > 1 else "")
+    if c.interval is None:
+        lines.append(f"No failures in this run or the {runs} ({len(c.changes)} tests compared).")
+    else:
+        verdict = "**the pass rate dropped**" if c.any_drop else "no clear drop"
+        lines.append(f"This run against the {runs}: {verdict}.")
+    shown = [x for x in c.changes if x.before[0] or x.now[0]]
+    if shown:
+        lines += ["", "| Test | Before | Now | Change in points (95% CI) | p | |", "|---|---:|---:|---:|---:|---|"]
+    if len(c.changes) > 1 and shown:
+        lines.append(f"| **all {len(c.changes)} tests** | {c.before:.1%} | {c.now:.1%} | {_points(c.now - c.before, c.interval)} "
+                     f"| {_p(c.p)} | {'**dropped**' if c.dropped else ''} |")
+    for x in shown[:MAX_ROWS]:
+        (f0, n0), (f1, n1) = x.before, x.now
+        lines.append(f"| {code(x.test)}{' [' + x.env + ']' if x.env else ''} | {n0 - f0}/{n0} ({1 - f0 / n0:.0%}) | {n1 - f1}/{n1} ({1 - f1 / n1:.0%}) "
+                     f"| {_points(f0 / n0 - f1 / n1, x.interval)} | {_p(x.p)} | {'**dropped**' if x.dropped else ''} |")
+    if len(shown) > MAX_ROWS:
+        lines += ["", f"… and {len(shown) - MAX_ROWS} more."]
+    if shown and not c.any_drop:
+        lines += ["", "\"No clear drop\" is not proof that nothing changed: the lower end of each interval is the drop these results cannot rule out."]
+    for what, tests in [("ran in the last recorded run but not in this one", c.missing), ("have no earlier results", c.new)]:
+        if tests:
+            lines += ["", f"{len(tests)} test(s) {what}: " + ", ".join(map(code, tests[:10]))
+                      + (", …" if len(tests) > 10 else "") + "."]
+    return "\n".join(lines) + "\n"
+
+
+def _points(change, interval):
+    return f"{100 * change:+.0f} ({100 * interval[0]:+.0f} to {100 * interval[1]:+.0f})"
+
+
+def _p(p):
+    return f"{p:.3f}" if p >= 0.001 else "<0.001"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="flaplog", description="Find flaky tests in CI history.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -109,6 +149,14 @@ def main(argv=None):
     ana.add_argument("--all", action="store_true", help="also list passing and no longer flaky tests")
     ana.add_argument("--fail-on-flaky", action="store_true", help="exit 1 if any test is proven flaky")
 
+    cmp = sub.add_parser("compare", help="did pass rates drop in this run? For tests that are not expected to always pass")
+    cmp.add_argument("--history", nargs="+", required=True, help="history files or directories (this run is left out if it is in there)")
+    cmp.add_argument("--current", required=True, help="history file with only this run's results")
+    cmp.add_argument("--last", type=int, default=20, help="compare with this many of the newest runs per environment (default: 20)")
+    cmp.add_argument("--format", choices=["md", "json"], default="md")
+    cmp.add_argument("--fail-on-drop", action="store_true",
+                     help="exit 1 if a pass rate dropped, or if there is a history but no test could be compared with it")
+
     prn = sub.add_parser("prune", help="keep only the newest runs per environment in a history directory")
     prn.add_argument("directory", help="history directory with one folder per environment")
     prn.add_argument("--keep-runs", type=int, required=True, help="runs to keep per environment")
@@ -125,6 +173,7 @@ def main(argv=None):
     prc = sub.add_parser("pr-comment", help="explain this run's failures using the recorded history")
     prc.add_argument("--history", nargs="+", required=True, help="history files or directories")
     prc.add_argument("--current", required=True, help="history file with only this run's results")
+    prc.add_argument("--compare", action="store_true", help="also say whether pass rates dropped (see compare)")
     prc.add_argument("--post", action="store_true",
                      help="create or update the PR comment (uses GITHUB_EVENT_PATH, GITHUB_REPOSITORY, "
                           "GITHUB_API_URL and FLAPLOG_TOKEN)")
@@ -150,7 +199,11 @@ def main(argv=None):
         return 1 if problems else 0
     if args.command == "pr-comment":
         current = load_history([args.current])
-        body = explain_failures(load_history(args.history), current)
+        history = load_history(args.history)
+        rates = compare(history, current) if args.compare else None
+        body = explain_failures(history, current, dropped=bool(rates and rates.any_drop))
+        if rates:
+            body += "\n" + compare_markdown(rates).replace("# flaplog pass rates", "#### Pass rates")
         print(body, end="")
         if args.post:
             with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
@@ -167,6 +220,26 @@ def main(argv=None):
             return 1
         print(f"{args.history}: +{n} results from {files} file(s)")
         return 0
+
+    if args.command == "compare":
+        try:
+            history = load_history(args.history)
+            result = compare(history, load_history([args.current]), args.last)
+        except (OSError, ValueError, KeyError) as e:
+            print(f"compare: {e}", file=sys.stderr)
+            return 1
+        if args.format == "json":
+            print(json.dumps({"baseline_runs": result.baseline_runs, "dropped": result.any_drop,
+                              "all_tests": {"before": round(result.before, 4), "now": round(result.now, 4), "p": round(result.p, 6),
+                                            "ci95": result.interval and [round(x, 4) for x in result.interval], "dropped": result.dropped},
+                              "tests": [{"test": c.test, "env": c.env, "before": [c.before[1] - c.before[0], c.before[1]],
+                                         "now": [c.now[1] - c.now[0], c.now[1]], "ci95": [round(x, 4) for x in c.interval],
+                                         "p": round(c.p, 6), "dropped": c.dropped} for c in result.changes],
+                              "missing": result.missing, "new": result.new}, indent=2))
+        else:
+            print(compare_markdown(result), end="")
+        # tests that were skipped or crashed must not look like tests that are fine
+        return 1 if args.fail_on_drop and (result.any_drop or (result.baseline_runs and not result.changes)) else 0
 
     try:
         history = load_history(args.history)

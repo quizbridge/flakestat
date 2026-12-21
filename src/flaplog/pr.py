@@ -20,17 +20,20 @@ def failed_tests(current):
     ended = {}
     for rec in current:
         outcome = normalise(rec)
-        key, attempt = (rec["test"], rec.get("env", "")), rec.get("attempt", 0)
+        key, attempt = (rec["test"], rec.get("env", ""), rec.get("sample")), rec.get("attempt", 0)
         if outcome is None:
             continue
         before = ended.get(key, (-1, ""))
         if attempt > before[0] or (attempt == before[0] and outcome == "fail"):
             ended[key] = (attempt, outcome)
-    return sorted({test for (test, _), (_, outcome) in ended.items() if outcome == "fail"})
+    return sorted({test for (test, *_), (_, outcome) in ended.items() if outcome == "fail"})
 
 
-def explain_failures(history, current):
-    """Markdown telling reviewers which of this run's failures are known flaky tests."""
+def explain_failures(history, current, dropped=False):
+    """Markdown telling reviewers which of this run's failures are known flaky tests.
+
+    dropped: tests fail more often than before, so a known flaky failure may still come from the PR.
+    """
     known = {r.test: r for r in analyse(history)}
     failed = failed_tests(current)
     lines = [MARKER, "### flaplog", ""]
@@ -56,7 +59,7 @@ def explain_failures(history, current):
             new.append(f"| {code(test)} | **new failure** | no history (new test?) |")
 
     lines.append(f"{len(failed)} test(s) failed in this run: {len(flaky)} known flaky, {len(failed) - len(flaky)} other.")
-    if flaky and not new:
+    if flaky and not new and not dropped:
         lines.append("Every failure is a known flaky test, so this PR is probably not the cause. Re-run the job.")
     rows = new + flaky
     lines += ["", "| Test | Status | History |", "|---|---|---|"] + rows[:MAX_ROWS]

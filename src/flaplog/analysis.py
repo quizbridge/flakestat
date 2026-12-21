@@ -16,8 +16,8 @@ Evidence, strongest first:
 - passing: everything else (no failures, or failures that were later fixed).
 
 Two results of one test in the same run are not proof: they are usually two tests with the
-same name. They count as one result, a failure if either failed. Only an explicit "attempt"
-in the record (written for reruns inside the test runner) keeps them apart.
+same name. They count as one result, a failure if either failed. Only an explicit "attempt" or
+"sample" in the record (reruns and repetitions inside the test runner) keeps them apart.
 """
 import math
 from collections import Counter, defaultdict
@@ -83,9 +83,9 @@ def _results(history):
             continue
         run = rec.get("run", f"#{i}")
         attempts = tests[rec["test"]][rec.get("env", "")][rec["commit"]]
-        key = (run, rec.get("attempt", 0))
+        key = (run, rec.get("attempt", 0), rec.get("sample", 0))
         attempts[key] = "fail" if "fail" in (outcome, attempts.get(key)) else "pass"
-    return {t: {e: {c: [(run, o) for (run, _), o in a.items()] for c, a in commits.items()}
+    return {t: {e: {c: [(run, o) for (run, *_), o in a.items()] for c, a in commits.items()}
                 for e, commits in envs.items()} for t, envs in tests.items()}
 
 

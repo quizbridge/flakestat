@@ -198,3 +198,28 @@ def test_several_patterns(tmp_path, remote):
         shutil.copy(FIXTURE, tmp_path / d / "junit.xml")
     proc, _ = record(tmp_path, remote, f"{tmp_path}/a/**/*.xml\n{tmp_path}/b/*.xml", 1, 1)
     assert proc.returncode == 0 and "from 2 file(s)" in proc.stdout
+
+
+def test_fail_on_drop(tmp_path, remote):
+    def xml(name, failures):
+        path = tmp_path / name
+        path.write_text("<testsuite>" + "".join(
+            f'<testcase classname="llm" name="ask[{i}-30]">{"<failure/>" if i <= failures else ""}</testcase>'
+            for i in range(1, 31)) + "</testsuite>")
+        return path
+
+    gate = {"FS_FAIL_ON_DROP": "true"}
+    usual, worse = xml("usual.xml", 3), xml("worse.xml", 15)
+    assert record(tmp_path, remote, usual, 1, 1, **gate)[0].returncode == 0  # nothing to compare with yet
+    proc, summary = record(tmp_path, remote, usual, 2, 1, **gate)            # failures, but as many as always
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "| `llm::ask` [linux] | 27/30 (90%) | 27/30 (90%) |" in summary
+    pr = {"GITHUB_EVENT_NAME": "pull_request"}
+    proc, summary = record(tmp_path, remote, worse, 3, 1, **gate, **pr)
+    assert proc.returncode == 1 and "pass rates dropped" in proc.stdout
+    assert "| `llm::ask` [linux] | 54/60 (90%) | 15/30 (50%) |" in summary
+    proc, summary = record(tmp_path, remote, worse, 4, 1, FS_COMPARE="true", **pr)
+    assert proc.returncode == 0 and "**dropped**" in summary                 # report only
+    # the tests crashed and wrote nothing: that is not a pass
+    assert record(tmp_path, remote, tmp_path / "none.xml", 5, 1, **gate)[0].returncode == 1
+    assert record(tmp_path, tmp_path / "missing.git", usual, 6, 1, **gate, **pr)[0].returncode == 1

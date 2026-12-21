@@ -17,6 +17,12 @@ inputs:
   fail-on-flaky:
     description: Fail the step if any test is proven flaky and has not stopped flaking since
     default: "false"
+  compare:
+    description: For tests that are not expected to always pass (LLM calls, simulations); report whether pass rates dropped compared with the last 20 recorded runs
+    default: "false"
+  fail-on-drop:
+    description: Like compare, and fail the step if a pass rate dropped or no results could be compared with the history
+    default: "false"
   record:
     description: '"auto" (record runs of the default branch), "true" (always) or "false"'
     default: auto
@@ -46,6 +52,8 @@ runs:
         FS_ENV: ${{ inputs.env }}
         FS_BRANCH: ${{ inputs.data-branch }}
         FS_FAIL_ON_FLAKY: ${{ inputs.fail-on-flaky }}
+        FS_COMPARE: ${{ inputs.compare }}
+        FS_FAIL_ON_DROP: ${{ inputs.fail-on-drop }}
         FS_RECORD: ${{ inputs.record }}
         FS_COMMENT: ${{ inputs.comment }}
         FS_KEEP_RUNS: ${{ inputs.keep-runs }}

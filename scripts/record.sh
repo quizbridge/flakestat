@@ -50,6 +50,10 @@ rm -f "$current"
 set -f  # split the patterns into words, but let flaplog expand them
 # shellcheck disable=SC2086
 if ! flaplog ingest $FS_JUNIT --history "$current" --commit "$GITHUB_SHA" --run "$run" --env "${FS_ENV:-}"; then
+  if [ "${FS_FAIL_ON_DROP:-false}" = "true" ]; then  # e.g. the test process crashed: not a pass
+    echo "::error::flaplog: no JUnit files match '$FS_JUNIT', so pass rates cannot be compared"
+    exit 1
+  fi
   echo "::warning::flaplog: no JUnit files match '$FS_JUNIT'"
   exit 0
 fi
@@ -98,6 +102,10 @@ if [ "$record" = true ]; then
   sources=("$work/history")
 else
   if ! fetch; then
+    if [ "${FS_FAIL_ON_DROP:-false}" = "true" ]; then
+      echo "::error::flaplog: could not read the history on branch $FS_BRANCH, so pass rates cannot be compared"
+      exit 1
+    fi
     echo "::warning::flaplog: could not read the history on branch $FS_BRANCH, so no report"
     exit 0
   fi
@@ -105,7 +113,16 @@ else
 fi
 
 report="${RUNNER_TEMP}/flaplog-report.md"
-flaplog analyze "${sources[@]}" > "$report"
+comment_compare=""
+dropped=false
+: > "$report"
+if [ "${FS_COMPARE:-false}" = "true" ] || [ "${FS_FAIL_ON_DROP:-false}" = "true" ]; then
+  comment_compare="--compare"
+  # the run itself is left out of the history it is compared with
+  flaplog compare --history "$work/history" --current "$current" --fail-on-drop > "$report" || dropped=true
+  echo >> "$report"
+fi
+flaplog analyze "${sources[@]}" >> "$report"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   cat "$report" >> "$GITHUB_STEP_SUMMARY"
 fi
@@ -113,10 +130,16 @@ echo "report=$report" >> "${GITHUB_OUTPUT:-/dev/null}"
 
 if [ "${FS_COMMENT:-false}" = "true" ] && [[ "$event" == pull_request* ]]; then
   # history only (not this run), so a failure here is compared with what happened before the PR
-  if ! FLAPLOG_TOKEN="${FS_TOKEN:-}" flaplog pr-comment --history "$work/history" --current "$current" --post \
+  # shellcheck disable=SC2086
+  if ! FLAPLOG_TOKEN="${FS_TOKEN:-}" flaplog pr-comment --history "$work/history" --current "$current" --post $comment_compare \
       > "${RUNNER_TEMP}/flaplog-comment.md"; then
     echo "::warning::flaplog: could not post the PR comment (needs pull-requests: write)"
   fi
+fi
+
+if [ "${FS_FAIL_ON_DROP:-false}" = "true" ] && [ "$dropped" = true ]; then
+  echo "::error::flaplog: pass rates dropped, or no result could be compared with the history (see the job summary)"
+  exit 1
 fi
 
 if [ "${FS_FAIL_ON_FLAKY:-false}" = "true" ]; then

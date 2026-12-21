@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: read   # list runs and download artifacts
-      contents: read  # check out this (private) repository
+      contents: read  # check out this repository
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

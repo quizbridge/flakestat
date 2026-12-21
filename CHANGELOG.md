@@ -1,6 +1,8 @@
 # Changelog
 
-All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org/) once it reaches 0.1.0.
+All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org/).
+
+## Unreleased
 
 ## 0.1.0
 
@@ -13,7 +15,7 @@ First release on PyPI.
 - Fixed: failing tests on feature branches were recorded; the action now records the default branch only.
 - Fixed: PR comments broke on test names with `|` or backticks and failed above 65,536 characters; a network error looked like an empty history; an unreadable XML file stopped the action.
 - Added: retries reported by Maven Surefire / Gradle count as proof; the action works on macOS and Windows runners and no longer runs pip; no PR comment while everything passes.
-- Renamed from `flakestat` to `flaplog` (package, command, action, `FLAPLOG_TOKEN`, data branch `flaplog-data`), because `flakestat` is taken on PyPI by an unrelated project. Workflows using `tarisoy/flakestat@main` should switch to `tarisoy/flaplog@main`.
+- Renamed from `flakestat` to `flaplog` (package, command, action, `FLAPLOG_TOKEN`, data branch `flaplog-data`), because `flakestat` is taken on PyPI by an unrelated project. Workflows using `tarisoy/flakestat@main` should switch to `tarisoy/flaplog@v0.1.0`.
 
 See [docs/PROGRESS.md](docs/PROGRESS.md) for details and known gaps.
 

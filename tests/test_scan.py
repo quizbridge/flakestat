@@ -21,7 +21,7 @@ def run(number, attempt=1, conclusion="success", name="CI"):
 
 @pytest.fixture
 def github(monkeypatch):
-    state = {"status": 200, "asked": []}
+    state = {"status": 200, "asked": [], "hiccups": []}
     # 7 was fixed by a re-run, 6 failed again, 5 had passed before; 101 ordinary runs make a second page
     state["runs"] = [run(7, 3), run(6, 2, "failure"), run(5, 2), run(4, conclusion="cancelled")] + [run(n) for n in range(1000, 1101)]
     state["jobs"] = {
@@ -44,7 +44,7 @@ def github(monkeypatch):
                 listed = [r for r in state["runs"] if r["created_at"] <= until][:1000]  # as GitHub does
                 payload = {"workflow_runs": listed[first:first + 100]}
             data = json.dumps(payload).encode()
-            self.send_response(state["status"])
+            self.send_response(state["hiccups"].pop() if state["hiccups"] else state["status"])
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -78,6 +78,16 @@ def test_json_and_limits(github, capsys):
     data = json.loads(capsys.readouterr().out)
     assert (data["runs"], data["rerun"], data["flaked_runs"], data["lost_minutes"]) == (2, 2, 1, 20)
     assert data["jobs"][0]["failing_steps"] == {"pytest": 2} and "branch=a%2Fb" in github["asked"][0]
+
+
+def test_a_bad_gateway_is_tried_again(github, capsys, monkeypatch):
+    waits = []
+    monkeypatch.setattr("time.sleep", waits.append)
+    github["hiccups"] = [502, 503]
+    assert main(["scan", "o/r"]) == 0 and waits == [2, 4]
+    github["status"] = 502  # and stays that way
+    assert main(["scan", "o/r"]) == 1
+    assert "Bad Gateway" in capsys.readouterr().err
 
 
 def test_nothing_found(github, capsys):

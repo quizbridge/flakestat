@@ -194,7 +194,7 @@ def main(argv=None):
         token = os.environ.get("FLAPLOG_TOKEN") or os.environ.get("GITHUB_TOKEN")
         try:
             result = scanning.scan(os.environ.get("GITHUB_API_URL", "https://api.github.com"), args.repo, token,
-                                   args.max_runs, args.branch)
+                                   args.max_runs, args.branch, lambda text: print(f"{args.repo}: {text} ...", file=sys.stderr))
         except urllib.error.URLError as e:
             status = getattr(e, "code", None)
             hint = {404: " (no such repository, or it is private: set FLAPLOG_TOKEN)", 401: " (the token is not valid)"}.get(status, "")

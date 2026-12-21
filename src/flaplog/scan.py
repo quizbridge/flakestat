@@ -119,9 +119,11 @@ def flakes(jobs):
                 break
 
 
-def scan(api, repo, token, max_runs=1000, branch=None):
+def scan(api, repo, token, max_runs=1000, branch=None, progress=lambda text: None):
     """Look at the newest completed runs (pull requests included: a re-run does not change the commit)."""
+    progress(f"listing up to {max_runs} runs")
     runs = _runs(api, repo, token, max_runs, branch)
+    progress(f"looking at the {sum(r['run_attempt'] > 1 for r in runs)} runs that were run again")
     result = Scan(repo, len(runs))
     if runs:
         dates = sorted(r["created_at"][:10] for r in runs)

@@ -2,6 +2,7 @@
 import io
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -25,9 +26,15 @@ def _open(url, token):
     return urllib.request.urlopen(req, timeout=60)
 
 
-def _json(url, token):
-    with _open(url, token) as resp:
-        return json.loads(resp.read())
+def _json(url, token, wait=2):
+    for attempt in range(4):
+        try:
+            with _open(url, token) as resp:
+                return json.loads(resp.read())
+        except urllib.error.HTTPError as e:
+            if e.code < 500 or attempt == 3:  # long listings now and then end in "502 Bad Gateway"
+                raise
+            time.sleep(wait * 2 ** attempt)
 
 
 def runs(api, repo, token, workflow=None, branch=None, max_runs=100):

@@ -40,7 +40,9 @@ def github(monkeypatch):
                 assert query["filter"] == "all"
                 payload = {"jobs": state["jobs"][int(url.path.split("/")[-2])][first:first + 100]}
             else:
-                payload = {"workflow_runs": state["runs"][first:first + 100]}
+                until = query.get("created", "<=9999").removeprefix("<=")
+                listed = [r for r in state["runs"] if r["created_at"] <= until][:1000]  # as GitHub does
+                payload = {"workflow_runs": listed[first:first + 100]}
             data = json.dumps(payload).encode()
             self.send_response(state["status"])
             self.send_header("Content-Length", str(len(data)))
@@ -92,6 +94,23 @@ def test_errors_say_what_to_do(github, capsys, status, hint):
     github["status"] = status
     assert main(["scan", "o/r"]) == 1
     assert hint in capsys.readouterr().err
+
+
+def test_more_than_a_thousand_runs(github, capsys):
+    github["runs"] = [{**run(9000 - n), "created_at": f"2026-12-20T{23 - n // 100:02}:{59 - n % 60:02}:00Z"} for n in range(2300)]
+    github["runs"].sort(key=lambda r: r["created_at"], reverse=True)
+    main(["scan", "o/r", "--max-runs", "5000", "--format", "json"])
+    assert json.loads(capsys.readouterr().out)["runs"] == 2300
+    main(["scan", "o/r"])
+    out = capsys.readouterr().out
+    assert "1000 completed runs" in out and "cover 1 day(s)" in out
+
+
+def test_a_job_that_reports_other_failures_is_not_flaky():
+    test = [job("test", 1, "failure", 1), job("test", 2, "success", 3)]
+    gate = [job("all green?", 1, "failure", 2, minutes=0), job("all green?", 2, "success", 4)]
+    assert [failed[0]["name"] for failed, _ in flakes(test + gate)] == ["test"]
+    assert [failed[0]["name"] for failed, _ in flakes(gate)] == ["all green?"]  # nothing else failed: its own fault
 
 
 def test_two_jobs_with_one_name_prove_nothing():

@@ -139,7 +139,7 @@ def main(argv=None):
 
     scn = sub.add_parser("scan", help="find unreliable CI jobs in any GitHub repository from its re-runs; nothing to set up")
     scn.add_argument("repo", help="owner/name")
-    scn.add_argument("--max-runs", type=int, default=500, help="newest completed runs to look at (default: 500, GitHub lists at most 1000)")
+    scn.add_argument("--max-runs", type=int, default=1000, help="newest completed runs to look at (default: 1000)")
     scn.add_argument("--branch", help="only runs on this branch (default: all, pull requests included)")
     scn.add_argument("--format", choices=["md", "json"], default="md")
 

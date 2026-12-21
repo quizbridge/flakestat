@@ -52,15 +52,46 @@ def _time(text):
     return datetime.fromisoformat(text.replace("Z", "+00:00")) if text else None
 
 
-def _pages(url, token, key, limit=None):
+def _jobs(api, repo, token, run_id):
     page, found = 1, []
-    while limit is None or len(found) < limit:
-        batch = _json(f"{url}&per_page=100&page={page}", token).get(key, [])
+    while True:
+        batch = _json(f"{api}/repos/{repo}/actions/runs/{run_id}/jobs?filter=all&per_page=100&page={page}", token).get("jobs", [])
         found += batch
         if len(batch) < 100:
-            break
+            return found
         page += 1
-    return found[:limit]
+
+
+def _runs(api, repo, token, limit, branch):
+    """The newest completed runs. One query lists at most 1000, so go on from the oldest one found."""
+    query = f"{api}/repos/{repo}/actions/runs?status=completed&per_page=100"
+    if branch:
+        query += f"&branch={urllib.request.quote(branch, safe='')}"
+    found, until = {}, ""
+    while len(found) < limit:
+        before = len(found)
+        for page in range(1, 11):
+            batch = _json(f"{query}{until}&page={page}", token).get("workflow_runs", [])
+            found.update((r["id"], r) for r in batch)
+            if len(batch) < 100:
+                return list(found.values())[:limit]
+            if len(found) >= limit:
+                break
+        if len(found) == before:
+            break
+        until = "&created=" + urllib.request.quote("<=" + min(r["created_at"] for r in found.values()))
+    return list(found.values())[:limit]
+
+
+def _follow_up(job, jobs):
+    """Is this a job that only reports that others failed ("all checks passed?")?
+
+    It fails within a minute, and starts after another job of the same attempt has failed.
+    """
+    start, end = _time(job["started_at"]), _time(job["completed_at"])
+    return bool(start and end) and end - start < timedelta(minutes=1) and any(
+        o["name"] != job["name"] and o["run_attempt"] == job["run_attempt"] and o["conclusion"] in FAILED
+        and _time(o["completed_at"]) and _time(o["completed_at"]) <= start for o in jobs)
 
 
 def flakes(jobs):
@@ -83,14 +114,14 @@ def flakes(jobs):
                 if not failed or job["started_at"] != failed[-1]["started_at"]:
                     failed.append(job)
             elif job["conclusion"] == "success" and failed:
-                yield failed, job
+                if not all(_follow_up(f, jobs) for f in failed):
+                    yield failed, job
                 break
 
 
-def scan(api, repo, token, max_runs=500, branch=None):
+def scan(api, repo, token, max_runs=1000, branch=None):
     """Look at the newest completed runs (pull requests included: a re-run does not change the commit)."""
-    query = "status=completed" + (f"&branch={urllib.request.quote(branch, safe='')}" if branch else "")
-    runs = _pages(f"{api}/repos/{repo}/actions/runs?{query}", token, "workflow_runs", max_runs)
+    runs = _runs(api, repo, token, max_runs, branch)
     result = Scan(repo, len(runs))
     if runs:
         dates = sorted(r["created_at"][:10] for r in runs)
@@ -103,7 +134,7 @@ def scan(api, repo, token, max_runs=500, branch=None):
             continue
         result.rerun += 1
         # a run whose jobs passed before and that was run again counts only if a job failed first
-        flaked = list(flakes(_pages(f"{api}/repos/{repo}/actions/runs/{run['id']}/jobs?filter=all", token, "jobs")))
+        flaked = list(flakes(_jobs(api, repo, token, run["id"])))
         if not flaked:
             continue
         result.flaked += 1
@@ -143,12 +174,16 @@ def markdown(s):
     if not s.runs:
         return "\n".join(lines + ["No completed GitHub Actions runs found."]) + "\n"
     lines += [f"{s.runs} completed runs from {s.first} to {s.last}; {s.rerun} of them were run again.", ""]
+    days = (datetime.fromisoformat(s.last) - datetime.fromisoformat(s.first)).days + 1
+    if days < 7 and s.runs >= 500:
+        lines += [f"This is a busy repository: these runs cover {days} day(s). For a longer period use a larger `--max-runs` "
+                  "(100 runs cost one API request; without a token GitHub allows 60 an hour).", ""]
     if not s.flaked:
         return "\n".join(lines + ["No job failed and then passed on the same commit. Failures that nobody re-ran are not visible here."]) + "\n"
     lo, hi = wilson(s.flaked, s.runs)
     wait = sorted(s.waited)
-    lines += [f"In **{s.flaked} run(s)** ({s.flaked / s.runs:.1%}, 95% CI {lo:.1%}–{hi:.1%}) a job failed and then passed on the same commit: "
-              "so the code alone did not cause the failure.", ""]
+    lines += [f"In **{s.flaked} run(s)** ({s.flaked / s.runs:.1%}, 95% CI {lo:.1%}–{hi:.1%}) a job failed and then passed on the same commit; "
+              "the code alone did not cause those failures.", ""]
     lines += [f"The failed attempts ran for **{_duration(s.lost)}**" + (
         f"; from the first failure to the pass took {_duration(wait[len(wait) // 2])} (median)." if wait else "."), ""]
     lines += ["| Job | Flaked in runs | 95% CI | Failed run time | Failing step | Newest |", "|---|---:|---:|---:|---|---|"]

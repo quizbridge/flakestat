@@ -21,7 +21,7 @@ def run(number, attempt=1, conclusion="success", name="CI"):
 
 @pytest.fixture
 def github(monkeypatch):
-    state = {"status": 200, "asked": [], "hiccups": [], "largest": {}}  # largest: run -> jobs per page GitHub can deliver
+    state = {"status": 200, "asked": [], "hiccups": [], "cut": 0, "largest": {}}  # largest: run -> jobs per page GitHub can deliver
     # 7 was fixed by a re-run, 6 failed again, 5 had passed before; 101 ordinary runs make a second page
     state["runs"] = [run(7, 3), run(6, 2, "failure"), run(5, 2), run(4, conclusion="cancelled")] + [run(n) for n in range(1000, 1101)]
     state["jobs"] = {
@@ -51,6 +51,9 @@ def github(monkeypatch):
             self.send_response(state["hiccups"].pop() if state["hiccups"] else status)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
+            if state["cut"]:
+                state["cut"] -= 1
+                data = data[:-5]  # the connection ends before the answer does
             self.wfile.write(data)
 
         def log_message(self, *args):
@@ -92,6 +95,16 @@ def test_a_bad_gateway_is_tried_again(github, capsys, monkeypatch):
     github["status"] = 502  # and stays that way
     assert main(["scan", "o/r"]) == 1
     assert "Bad Gateway" in capsys.readouterr().err
+
+
+def test_an_answer_that_breaks_off_is_asked_for_again(github, capsys, monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    github["cut"] = 2
+    assert main(["scan", "o/r"]) == 0
+    assert "In **1 run(s)**" in capsys.readouterr().out
+    github["cut"] = 99
+    assert main(["scan", "o/r"]) == 1
+    assert "connection broke off" in capsys.readouterr().err
 
 
 def test_runs_with_too_many_jobs_for_one_answer(github, capsys, monkeypatch):

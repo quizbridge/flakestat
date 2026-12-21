@@ -43,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-15-intel, windows-latest]  # arm64 macOS runners were out of capacity (2026-12-21)
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

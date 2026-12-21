@@ -8,6 +8,14 @@ Working notes so any session can pick up where the last one stopped. Newest firs
 - Repository starts **private**; the owner makes it public when v0.1 is ready.
 - Feature work happens on branches. Merging to `main`, releases, PyPI and replies to issues need the owner's yes.
 
+## 2026-12-22 — Pass rates for LLM tests (branch `pass-rates`)
+
+- 0.1.0 is released (PyPI, GitHub).
+- `compare.py`: Fisher's exact test per (env, test); exact stratified test over all of them (convolution of hypergeometric distributions); Newcombe interval per test, Sato's interval for the Mantel-Haenszel difference overall; 5% split between "all together" and "any single test" (Holm). Checked against scipy's `fisher_exact`, by hand, and by simulation (false alarms 1.5–2.3%, coverage of the overall interval 93–95%).
+- `junit.py`: pytest-repeat ids (format read from its source) become `"sample": i` of one test, only when all numbers 1..N are present.
+- `record.sh`: with `fail-on-drop`, no report, no readable history or nothing to compare is a failure.
+- Known gaps: no model of day-to-day variation between runs (results within a run are treated as independent); not tried on a real LLM suite.
+
 ## 2026-12-22 — Ready for 0.1.0 (branch `release-0.1.0`)
 
 - PyPI pending publisher registered by the owner's account `tarisoy` (workflow `release.yml`, environment `pypi`). CI job `package` builds, checks and installs the wheel. `release.yml` stops when the tag and the package version differ.

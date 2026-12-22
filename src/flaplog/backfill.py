@@ -1,4 +1,5 @@
 """Build history from past GitHub Actions runs that uploaded JUnit XML as artifacts."""
+import http.client
 import io
 import json
 import re
@@ -26,13 +27,17 @@ def _open(url, token):
     return urllib.request.urlopen(req, timeout=60)
 
 
-def _json(url, token, wait=2):
-    for attempt in range(4):
+def _json(url, token, wait=2, tries=4):
+    for attempt in range(tries):
         try:
             with _open(url, token) as resp:
                 return json.loads(resp.read())
+        except (http.client.HTTPException, ConnectionError, TimeoutError):  # long answers can also end halfway
+            if attempt == tries - 1:
+                raise urllib.error.HTTPError(url, 504, "the connection broke off", {}, None) from None
+            time.sleep(wait * 2 ** attempt)
         except urllib.error.HTTPError as e:
-            if e.code < 500 or attempt == 3:  # long listings now and then end in "502 Bad Gateway"
+            if e.code < 500 or attempt == tries - 1:  # long listings now and then end in "502 Bad Gateway"
                 raise
             time.sleep(wait * 2 ** attempt)
 

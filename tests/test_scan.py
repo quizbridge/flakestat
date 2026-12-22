@@ -21,7 +21,7 @@ def run(number, attempt=1, conclusion="success", name="CI"):
 
 @pytest.fixture
 def github(monkeypatch):
-    state = {"status": 200, "asked": [], "hiccups": []}
+    state = {"status": 200, "asked": [], "hiccups": [], "cut": 0, "largest": {}}  # largest: run -> jobs per page GitHub can deliver
     # 7 was fixed by a re-run, 6 failed again, 5 had passed before; 101 ordinary runs make a second page
     state["runs"] = [run(7, 3), run(6, 2, "failure"), run(5, 2), run(4, conclusion="cancelled")] + [run(n) for n in range(1000, 1101)]
     state["jobs"] = {
@@ -35,18 +35,25 @@ def github(monkeypatch):
             url = urlparse(self.path)
             query = {k: v[0] for k, v in parse_qs(url.query).items()}
             state["asked"].append(self.path)
-            first = (int(query["page"]) - 1) * int(query["per_page"])
+            size, status = int(query["per_page"]), state["status"]
+            first = (int(query["page"]) - 1) * size
             if url.path.endswith("/jobs"):
                 assert query["filter"] == "all"
-                payload = {"jobs": state["jobs"][int(url.path.split("/")[-2])][first:first + 100]}
+                number = int(url.path.split("/")[-2])
+                payload = {"jobs": state["jobs"][number][first:first + size]}
+                if size > state["largest"].get(number, 100):
+                    status = 502
             else:
                 until = query.get("created", "<=9999").removeprefix("<=")
                 listed = [r for r in state["runs"] if r["created_at"] <= until][:1000]  # as GitHub does
-                payload = {"workflow_runs": listed[first:first + 100]}
+                payload = {"workflow_runs": listed[first:first + size]}
             data = json.dumps(payload).encode()
-            self.send_response(state["hiccups"].pop() if state["hiccups"] else state["status"])
+            self.send_response(state["hiccups"].pop() if state["hiccups"] else status)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
+            if state["cut"]:
+                state["cut"] -= 1
+                data = data[:-5]  # the connection ends before the answer does
             self.wfile.write(data)
 
         def log_message(self, *args):
@@ -86,6 +93,38 @@ def test_a_bad_gateway_is_tried_again(github, capsys, monkeypatch):
     github["hiccups"] = [502, 503]
     assert main(["scan", "o/r"]) == 0 and waits == [2, 4]
     github["status"] = 502  # and stays that way
+    assert main(["scan", "o/r"]) == 1
+    assert "Bad Gateway" in capsys.readouterr().err
+
+
+def test_an_answer_that_breaks_off_is_asked_for_again(github, capsys, monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    github["cut"] = 2
+    assert main(["scan", "o/r"]) == 0
+    assert "In **1 run(s)**" in capsys.readouterr().out
+    github["cut"] = 99
+    assert main(["scan", "o/r"]) == 1
+    assert "connection broke off" in capsys.readouterr().err
+
+
+def test_runs_with_too_many_jobs_for_one_answer(github, capsys, monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    github["jobs"][7] += [job(f"extra {n}", 1, "success") for n in range(40)]
+    github["largest"] = {7: 10}
+    assert main(["scan", "o/r"]) == 0
+    out = capsys.readouterr().out
+    assert "In **1 run(s)** (1.0%" in out and "could not" not in out
+
+
+def test_a_run_that_cannot_be_read_is_reported(github, capsys, monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    github["largest"] = {6: 0}
+    assert main(["scan", "o/r"]) == 0
+    out = capsys.readouterr().out
+    assert "In **1 run(s)**" in out and "GitHub could not deliver the jobs of 1 of the 3" in out
+    assert main(["scan", "o/r", "--format", "json"]) == 0
+    assert json.loads(capsys.readouterr().out)["unread"] == 1
+    github["largest"] = {5: 0, 6: 0, 7: 0}  # nothing could be read: that is an error, not "no flakes"
     assert main(["scan", "o/r"]) == 1
     assert "Bad Gateway" in capsys.readouterr().err
 

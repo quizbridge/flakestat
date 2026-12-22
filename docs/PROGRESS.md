@@ -13,9 +13,11 @@ Working notes so any session can pick up where the last one stopped. Newest firs
 - Purpose written down in `ROADMAP.md`; `scan` follows from "something useful in the first minute".
 - `scan.py`: runs with `run_attempt > 1`, all attempts of their jobs (`filter=all`); a job that failed and later passed in the same run is a flake (same commit). Continues past GitHub's limit of 1000 listed runs with `created=<=`.
 - Tried on large public projects from GitHub Actions (read only). What that changed: jobs that only report other failures were listed as flaky; 500 runs covered less than a day in the busiest projects; both fixed. With 6,000 runs each, GitHub answered "502 Bad Gateway" for three of six projects: such answers are now tried again.
-- What it found (December 2026): 61 of 6,000 runs in one large project, mostly in `Set up job`; 30 of 4,321 in another; 1 of 6,000 in a third, where almost nothing is run again. How much `scan` sees depends on how a project works.
+- Trying again was not enough: GitHub cannot list 100 jobs at once when they have many steps, and some answers end halfway. Smaller pages work, so `scan` falls back to 30 and then 10 jobs per page; runs that still cannot be read are left out and counted in the report.
+- What it found (December 2026), flaked runs of the newest completed runs: 61 of 6,000 (mostly in `Set up job`), 45 of 4,000 (failed attempts: 15 h 35 min within 4 days), 30 of 4,321, 9 of 4,000, 2 of 4,000 and 1 of 6,000. Where almost nothing is run again, `scan` sees almost nothing: how much it shows depends on how a project works.
+- It is slow where runs have hundreds of jobs: up to 20 minutes for 63 re-run runs of one project.
 - `backfill-check.yml` also scans this repository, against the real API.
-- Known gaps: jobs, not tests; an outside cause fixed between two attempts looks like a flake; jobs with the same name in one run are skipped.
+- Known gaps: jobs, not tests; an outside cause fixed between two attempts looks like a flake; jobs with the same name in one run are skipped; a few jobs that only report other failures are still listed.
 
 ## 2026-12-22 — Pass rates for LLM tests (branch `pass-rates`)
 

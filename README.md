@@ -170,7 +170,7 @@ Any test runner that writes JUnit XML works (pytest `--junitxml`, Maven Surefire
 
 ## Known limits
 
-- `scan` has been tried on six large projects. The action and the reports on single tests have been tried on this repository's own CI and on simulated data only.
+- `scan` has been tried on fourteen large projects. In December 2026 we checked by hand the top finding of the five with the most flakes: all five jobs really failed and then passed on the same commit, but only two findings pointed to something the project could fix (a test that times out, a download that GitHub refused). The other three were machines that went away and a package server that did not answer. The action and the reports on single tests have been tried on this repository's own CI and on simulated data only.
 - A test that fails only when others run before it is reported as flaky; flaplog does not look for the cause.
 - "Five or more tests together" as the sign of a shared cause is a rule of thumb.
 - `compare` treats results as independent. A hosted model that is better on some days than on others, or an outage, can look like a drop. Checking every run at 5% also means a false alarm now and then, and re-running until it passes defeats the check.

@@ -1,0 +1,31 @@
+name: Scan ten projects
+on: push
+permissions:
+  actions: read
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        repo: [python/cpython, astral-sh/ruff, vitejs/vite, microsoft/playwright, home-assistant/core, jupyterlab/jupyterlab, django/django, nodejs/node, apache/airflow, numpy/numpy]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - run: pip install -q . && mkdir out
+      - run: |
+          S=$SECONDS
+          flaplog scan "$REPO" --max-runs 2000 --format json > out/scan.json
+          echo "seconds $((SECONDS-S))"
+          python trial.py > out/evidence.txt || true
+          N=$(echo "$REPO" | tr / _); mkdir -p "$N"; mv out/* "$N/"; echo "NAME=$N" >> "$GITHUB_ENV"
+          python -c "import json;d=json.load(open('$N/scan.json'));j=d.pop('jobs');print(d);[print(x) for x in j[:8]]"
+        env:
+          REPO: ${{ matrix.repo }}
+          FLAPLOG_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v7
+        with: {name: "${{ env.NAME }}", path: "${{ env.NAME }}/"}

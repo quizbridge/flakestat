@@ -148,9 +148,21 @@ def test_failed_downloads_are_reported_and_the_rest_kept(github, tmp_path, monke
     out = tmp_path / "h"
     assert main(["backfill", "--repo", "o/r", "--out", str(out)]) == 1
     captured = capsys.readouterr()
-    assert "1 run file(s) written from 3 run(s), 1 artifact(s) failed" in captured.out
+    assert "1 run file(s) written from 3 run(s), 1 problem(s)" in captured.out
     assert "warning: run 30 artifact junit-linux" in captured.err
     assert [p.name for p in out.rglob("*.jsonl")] == ["20-1.jsonl"]
+
+
+def test_a_broken_report_does_not_take_the_others_of_its_artifact_along(github, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GITHUB_API_URL", github["base"])
+    buf = io.BytesIO(github["blobs"]["/blob/30.zip"])
+    with zipfile.ZipFile(buf, "a") as zf:
+        zf.writestr("reports/a-crashed.xml", "<testsuite><testcase")
+    github["blobs"]["/blob/30.zip"] = buf.getvalue()
+    assert main(["backfill", "--repo", "o/r", "--out", str(tmp_path / "h")]) == 1
+    captured = capsys.readouterr()
+    assert "2 run file(s) written from 3 run(s), 1 problem(s)" in captured.out
+    assert "warning: run 30 artifact junit-linux, reports/a-crashed.xml: " in captured.err
 
 
 def test_unreachable_api_is_a_clean_error(tmp_path, monkeypatch, capsys):

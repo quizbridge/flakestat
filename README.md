@@ -10,11 +10,9 @@
 
 No service, no account: the history lives in your own repository.
 
-> Status: early development (0.1). CLI and GitHub Action work and are tested. Feedback and real-world CI data are very welcome. See [docs/PROGRESS.md](https://github.com/tarisoy/flaplog/blob/main/docs/PROGRESS.md), and [ROADMAP.md](https://github.com/tarisoy/flaplog/blob/main/ROADMAP.md) for where this is going.
+> Status: early development (0.2). CLI and GitHub Action work and are tested. Feedback and real-world CI data are very welcome. See [docs/PROGRESS.md](https://github.com/tarisoy/flaplog/blob/main/docs/PROGRESS.md), and [ROADMAP.md](https://github.com/tarisoy/flaplog/blob/main/ROADMAP.md) for where this is going.
 
 ## Look at any repository now
-
-> New since 0.1.0; until the next release install with `pip install git+https://github.com/tarisoy/flaplog`.
 
 ```bash
 flaplog scan owner/repo
@@ -87,7 +85,7 @@ permissions:
 
 steps:
   - run: pytest --junitxml=reports/junit.xml
-  - uses: tarisoy/flaplog@v0.1.0
+  - uses: tarisoy/flaplog@v0.2.0
     if: always()                       # record failures too
     with:
       junit: reports/*.xml
@@ -113,15 +111,13 @@ Re-running a failed job is what turns a suspicion into proof: if the rerun of th
 
 ## Tests that call a language model
 
-> New since 0.1.0; until the next release use `tarisoy/flaplog@main`, or `pip install git+https://github.com/tarisoy/flaplog`.
-
 A test that asks a model a question will not pass every time, so "failed" says little. The useful question is whether it fails **more often than before** — after you changed the prompt, the model or the code. `flaplog compare` answers that from the history it already keeps:
 
 ```yaml
   - run: pip install pytest-repeat
   - run: pytest tests/llm --count 25 --junitxml=reports/llm.xml
     continue-on-error: true            # single failures are expected; flaplog decides
-  - uses: tarisoy/flaplog@main
+  - uses: tarisoy/flaplog@v0.2.0
     with:
       junit: reports/llm.xml
       env: my-model                    # results of different models are never mixed
@@ -133,8 +129,8 @@ A test that asks a model a question will not pass every time, so "failed" says l
 > | Test | Before | Now | Change in points (95% CI) | p | |
 > |---|---:|---:|---:|---:|---|
 > | **all 2 tests** | 92.0% | 66.0% | -26 (-40 to -12) | <0.001 | **dropped** |
-> | `test_bot::test_answer[tariff]` | 68/75 (91%) | 12/25 (48%) | -43 (-61 to -22) | <0.001 | **dropped** |
-> | `test_bot::test_answer[roaming]` | 70/75 (93%) | 21/25 (84%) | -9 (-28 to +3) | 0.156 | |
+> | `test_bot::test_answer[tariff]` [my-model] | 68/75 (91%) | 12/25 (48%) | -43 (-61 to -22) | <0.001 | **dropped** |
+> | `test_bot::test_answer[roaming]` [my-model] | 70/75 (93%) | 21/25 (84%) | -9 (-28 to +3) | 0.156 |  |
 
 (simulated data.) `roaming` went from 93% to 84% and is still not called a drop: with 25 answers, a difference like that is often just luck.
 
@@ -174,7 +170,7 @@ Any test runner that writes JUnit XML works (pytest `--junitxml`, Maven Surefire
 
 ## Known limits
 
-- Tried on this repository's own CI and on simulated data, not yet on a large project.
+- `scan` has been tried on six large projects. The action and the reports on single tests have been tried on this repository's own CI and on simulated data only.
 - A test that fails only when others run before it is reported as flaky; flaplog does not look for the cause.
 - "Five or more tests together" as the sign of a shared cause is a rule of thumb.
 - `compare` treats results as independent. A hosted model that is better on some days than on others, or an outage, can look like a drop. Checking every run at 5% also means a false alarm now and then, and re-running until it passes defeats the check.

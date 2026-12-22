@@ -8,6 +8,10 @@ Working notes so any session can pick up where the last one stopped. Newest firs
 - Repository starts **private**; the owner makes it public when v0.1 is ready.
 - Feature work happens on branches. Merging to `main`, releases, PyPI and replies to issues need the owner's yes.
 
+## 2026-12-22 — 0.2.0 (branch `release-0.2.0`)
+
+- Version, changelog and README for 0.2.0; no change to the code.
+
 ## 2026-12-22 — Scan any repository (branch `scan`)
 
 - Purpose written down in `ROADMAP.md`; `scan` follows from "something useful in the first minute".

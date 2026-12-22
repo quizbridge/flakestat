@@ -173,6 +173,15 @@ def test_one_label_for_several_artifacts_keeps_all_of_them(github, tmp_path, mon
     assert '"only here"' in (tmp_path / "h" / "ci" / "30-1.jsonl").read_text()
 
 
+def test_artifact_names_in_other_scripts_are_kept_apart(github, tmp_path, monkeypatch):
+    monkeypatch.setenv("GITHUB_API_URL", github["base"])
+    for name, blob in (("test-测试", "a"), ("test-构建", "b")):
+        github["artifacts"][30].append({"name": name, "expired": False, "archive_download_url": f"/dl/{blob}"})
+        github["blobs"][f"/blob/{blob}.zip"] = zipped(f'<testsuite><testcase name="{blob}"/></testsuite>')
+    assert main(["backfill", "--repo", "o/r", "--out", str(tmp_path / "h")]) == 0
+    assert len(list((tmp_path / "h").glob("test-*/30-1.jsonl"))) == 2
+
+
 def test_unreachable_api_is_a_clean_error(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("GITHUB_API_URL", "http://127.0.0.1:9")
     assert main(["backfill", "--repo", "o/r", "--out", str(tmp_path)]) == 1

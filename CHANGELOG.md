@@ -11,6 +11,7 @@ Found by going through the whole program again with input as it really arrives.
 - Fixed: a report in an encoding that Python does not know stopped `ingest`, and with it the reading of all other reports.
 - Fixed: `backfill --env` kept only the first of several matching artifacts of a run, and one unreadable report made it drop the whole artifact.
 - Fixed: a pull request comment with `compare` could be longer than GitHub accepts.
+- Fixed: jobs whose labels are written in Chinese, Russian, Arabic, ... could overwrite each other's results on the data branch, because both labels became "______".
 - Fixed: missing folders and files that are not a history give a message with file and line instead of a traceback.
 
 ## 0.2.0

@@ -129,10 +129,10 @@ A test that asks a model a question will not pass every time, so "failed" says l
 > | Test | Before | Now | Change in points (95% CI) | p | |
 > |---|---:|---:|---:|---:|---|
 > | **all 2 tests** | 92.0% | 66.0% | -26 (-40 to -12) | <0.001 | **dropped** |
-> | `test_bot::test_answer[tariff]` [my-model] | 68/75 (91%) | 12/25 (48%) | -43 (-61 to -22) | <0.001 | **dropped** |
-> | `test_bot::test_answer[roaming]` [my-model] | 70/75 (93%) | 21/25 (84%) | -9 (-28 to +3) | 0.156 |  |
+> | `test_bot::test_answer[opening-hours]` [my-model] | 68/75 (91%) | 12/25 (48%) | -43 (-61 to -22) | <0.001 | **dropped** |
+> | `test_bot::test_answer[refund]` [my-model] | 70/75 (93%) | 21/25 (84%) | -9 (-28 to +3) | 0.156 |  |
 
-(simulated data.) `roaming` went from 93% to 84% and is still not called a drop: with 25 answers, a difference like that is often just luck.
+(simulated data.) `refund` went from 93% to 84% and is still not called a drop: with 25 answers, a difference like that is often just luck.
 
 - **Baseline:** the newest 20 recorded runs of the same `env` (`--last` on the command line). With no history yet, the first run passes.
 - **Method:** Fisher's exact test per test, and an exact stratified test for all tests together, which finds a small drop spread over many questions even if each is asked only once per run. If nothing changed and results are independent, the chance of any false alarm in a run is at most 5%.

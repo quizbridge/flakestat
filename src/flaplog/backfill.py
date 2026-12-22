@@ -14,7 +14,9 @@ from pathlib import Path
 from flaplog.junit import read_junit
 
 
-def _safe(label):
+def safe(label):
+    """A folder name for a label. Letters outside ASCII become numbers, so that 测试 and 构建 do not share a folder."""
+    label = "".join(c if c.isascii() else c.encode("utf-8", "surrogateescape").hex() for c in label)
     return re.sub(r"[^A-Za-z0-9._-]", "_", label) or "default"
 
 
@@ -94,7 +96,7 @@ def backfill(api, repo, token, out, artifact_pattern=r"junit|test", env=None,
             if art.get("expired") or not pattern.search(art["name"]):
                 continue
             label = env if env is not None else art["name"]
-            target = Path(out) / _safe(label) / f"{run_id}.jsonl"
+            target = Path(out) / safe(label) / f"{run_id}.jsonl"
             if target.exists():
                 continue
             try:

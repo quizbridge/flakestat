@@ -8,6 +8,23 @@ Working notes so any session can pick up where the last one stopped. Newest firs
 - Repository starts **private**; the owner makes it public when v0.1 is ready.
 - Feature work happens on branches. Merging to `main`, releases, PyPI and replies to issues need the owner's yes.
 
+## 2026-12-22 — Are the findings of `scan` useful? (branch `scan-findings`)
+
+Ten projects, the newest 2,000 completed runs of each. 59 of 20,000 runs had a job that failed and then passed; two projects had none.
+Checked by hand, from the log of the newest failed attempt: the first row of the five projects with the most flakes (rule set before looking).
+
+| Project | First row | What the log says | Can the project act on it? |
+|---|---|---|---|
+| vitejs/vite | Build&Test: node-26, windows-latest (8 of 340) | one hot-reload test times out waiting for console output | yes |
+| nodejs/node | coverage-linux-without-intl (4 of 66) | GitHub answers 429 when the job downloads an action from the repository itself | yes |
+| apache/airflow | Provider distributions tests (2 of 125) | the rented machine was taken away; our "failing step" names the tests, which misleads | no |
+| numpy/numpy | OpenSUSE Netlib BLAS/LAPACK (2 of 67) | the package server had no packages | hardly |
+| python/cpython | macos-26-intel (2 of 341) | the machine lost contact with GitHub | no |
+
+- True in the narrow sense: 5 of 5. Useful: 2 of 5.
+- In both "machine" cases GitHub's own note on the job names the cause, and `scan` does not show it. That is the most promising next step.
+- jupyterlab's first row (`all-green`, 3 of 57) only waits for other checks; the filter for such jobs misses it.
+
 ## 2026-12-22 — 0.2.0 (branch `release-0.2.0`)
 
 - Version, changelog and README for 0.2.0; no change to the code.

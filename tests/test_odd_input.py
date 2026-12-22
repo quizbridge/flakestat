@@ -66,7 +66,7 @@ def test_a_file_that_is_no_history_gives_a_message(tmp_path, capsys, command, co
 def test_missing_files_give_a_message(tmp_path, capsys, monkeypatch, command):
     monkeypatch.chdir(tmp_path)
     assert main(command) == 1
-    assert "No such file" in capsys.readouterr().err
+    assert capsys.readouterr().err.startswith(f"flaplog {command[0]}: ")
 
 
 def test_a_comment_fits_into_githubs_limit(tmp_path, capsys):

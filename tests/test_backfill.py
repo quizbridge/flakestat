@@ -165,6 +165,14 @@ def test_a_broken_report_does_not_take_the_others_of_its_artifact_along(github, 
     assert "warning: run 30 artifact junit-linux, reports/a-crashed.xml: " in captured.err
 
 
+def test_one_label_for_several_artifacts_keeps_all_of_them(github, tmp_path, monkeypatch):
+    monkeypatch.setenv("GITHUB_API_URL", github["base"])
+    github["artifacts"][30].append({"name": "junit-other", "expired": False, "archive_download_url": "/dl/other"})
+    github["blobs"]["/blob/other.zip"] = zipped('<testsuite><testcase name="only here"/></testsuite>')
+    assert main(["backfill", "--repo", "o/r", "--out", str(tmp_path / "h"), "--env", "ci"]) == 0
+    assert '"only here"' in (tmp_path / "h" / "ci" / "30-1.jsonl").read_text()
+
+
 def test_unreachable_api_is_a_clean_error(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("GITHUB_API_URL", "http://127.0.0.1:9")
     assert main(["backfill", "--repo", "o/r", "--out", str(tmp_path)]) == 1

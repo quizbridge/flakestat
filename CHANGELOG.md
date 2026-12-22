@@ -2,6 +2,17 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+Found by going through the whole program again with input as it really arrives.
+
+- Fixed: on Windows, one test name with a letter outside the system's code page (`test_greets[✓ 你好]`) failed the action's step, and "–" was unreadable in the job summary. Redirected output is UTF-8 now.
+- Fixed: terminal colours in an error message made the whole report unreadable, so the failures in it were lost. The JUnit reporter of Node.js writes such files.
+- Fixed: a report in an encoding that Python does not know stopped `ingest`, and with it the reading of all other reports.
+- Fixed: `backfill --env` kept only the first of several matching artifacts of a run, and one unreadable report made it drop the whole artifact.
+- Fixed: a pull request comment with `compare` could be longer than GitHub accepts.
+- Fixed: missing folders and files that are not a history give a message with file and line instead of a traceback.
+
 ## 0.2.0
 
 - Added: `flaplog scan owner/repo` finds unreliable CI jobs of any GitHub repository from its re-runs, without setting anything up.

@@ -2,7 +2,10 @@
 import re
 import xml.etree.ElementTree as ET
 from collections import defaultdict
+from pathlib import Path
 
+# Colours and other terminal codes, as they are or as &#27;. XML allows neither, but Node.js, for one, writes them.
+CONTROL = re.compile(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]|&#(?:x0*(?:[0-8bcef]|1[0-9a-f])|0*(?:[0-8]|1[1245-9]|2\d|3[01]));", re.I)
 REPEAT = re.compile(r"(?:(?<=\[)|-)(\d+)-(\d+)\]$")  # pytest-repeat: test_x[2-10], test_x[param-2-10]
 
 
@@ -21,6 +24,14 @@ def _repeats(names):
             if n > 1 and sorted(numbered) == list(range(1, n + 1)) for i, name in numbered.items()}
 
 
+def _parse(source):
+    data = source.read() if hasattr(source, "read") else Path(source).read_bytes()
+    try:
+        return ET.fromstring(data)
+    except ET.ParseError:
+        return ET.fromstring(CONTROL.sub(b"", data))
+
+
 def read_junit(path, commit, run, env=""):
     """Yield one history record per <testcase> in a JUnit XML file.
 
@@ -31,7 +42,7 @@ def read_junit(path, commit, run, env=""):
     The repetitions of a test under pytest-repeat are records of one test, numbered by "sample".
     """
     cases = []
-    for case in ET.parse(path).getroot().iter("testcase"):
+    for case in _parse(path).iter("testcase"):
         name = case.get("name", "")
         classname = case.get("classname") or case.get("file") or ""
         cases.append((f"{classname}::{name}" if classname else name, case))

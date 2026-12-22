@@ -8,6 +8,14 @@ Working notes so any session can pick up where the last one stopped. Newest firs
 - Repository starts **private**; the owner makes it public when v0.1 is ready.
 - Feature work happens on branches. Merging to `main`, releases, PyPI and replies to issues need the owner's yes.
 
+## 2026-12-22 — whole program tried again (branch `audit-0.2.1`)
+
+- Read 321 XML files from 260 public repositories (found with GitHub's code search; not kept here): 10,740 results. Counts of tests and failures agree with a plain count of the tags in every file. 10 files are refused, each is not XML (a comment with `--`, two declarations, cut off).
+- Faults found and fixed, each with a test that failed first: see CHANGELOG, "Unreleased". `tests/test_odd_input.py`; the tests now run on Windows too.
+- Simulations: no change, 600 comparisons each of 1, 5 and 30 tests: a drop was reported in 1.3–2.2%. 2,000 real breakages that stayed until a fix: none called flaky.
+- A million results (500 runs of 2,000 tests): `analyze` takes 9 s and 1 GB of memory. Known gap: every job reads the history of all environments, so many large matrix jobs times 1,000 kept runs can outgrow a runner.
+- Known gap: tests with one name in different files or groups count as one test when the report does not tell them apart (Node.js writes `classname="test"` for all).
+
 ## 2026-12-22 — Are the findings of `scan` useful? (branch `scan-findings`)
 
 Ten projects, the newest 2,000 completed runs of each. 59 of 20,000 runs had a job that failed and then passed; two projects had none.

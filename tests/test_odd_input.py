@@ -69,6 +69,14 @@ def test_missing_files_give_a_message(tmp_path, capsys, monkeypatch, command):
     assert capsys.readouterr().err.startswith(f"flaplog {command[0]}: ")
 
 
+def test_results_without_a_run_cannot_be_compared(tmp_path, capsys):
+    history = tmp_path / "h.jsonl"
+    history.write_text('{"test": "t", "commit": "c", "outcome": "pass"}\n')  # enough for `analyze`
+    assert main(["analyze", str(history)]) == 0
+    assert main(["compare", "--history", str(history), "--current", str(history)]) == 1
+    assert "a result has no 'run'" in capsys.readouterr().err
+
+
 def test_a_comment_fits_into_githubs_limit(tmp_path, capsys):
     names = [f"test_{i:03d}_" + "x" * 300 for i in range(250)]
     (tmp_path / "h.jsonl").write_text("".join(rec(n, "pass") for n in names))

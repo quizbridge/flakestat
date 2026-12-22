@@ -202,6 +202,9 @@ def main(argv=None):
     except (OSError, ValueError) as e:
         print(f"flaplog {args.command}: {e}", file=sys.stderr)
         return 1
+    except KeyError as e:
+        print(f"flaplog {args.command}: a result has no {e}", file=sys.stderr)
+        return 1
 
 
 def run(args):

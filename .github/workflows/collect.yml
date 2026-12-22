@@ -8,4 +8,4 @@ jobs:
       - uses: actions/download-artifact@v8
         with: {run-id: 50995337433, github-token: "${{ github.token }}", path: all}
       - run: |
-          for d in all/*/; do echo "@@@@ $d"; python3 -c "import json;print(json.dumps(json.load(open('$d/scan.json'))))"; cut -c1-330 "$d/evidence.txt"; done
+          echo; for d in all/*/; do echo "@@@@ $d"; python3 -c "import json;print(json.dumps(json.load(open('$d/scan.json'))))"; cut -c1-330 "$d/evidence.txt"; done

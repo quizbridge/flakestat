@@ -21,8 +21,8 @@ def remote(tmp_path):
     return path
 
 
-# the system bash: 3.2 on macOS, so running these tests there checks the script against it
-BASH = "/bin/bash" if os.path.exists("/bin/bash") else "bash"
+# the system bash: 3.2 on macOS, so running these tests there checks the script against it; CI also names a bash 3.2 on Linux
+BASH = os.environ.get("FLAPLOG_TEST_BASH") or ("/bin/bash" if os.path.exists("/bin/bash") else "bash")
 
 
 def record(tmp_path, remote, junit, run_id, attempt, sha="c0ffee", env="linux", fail="false", **extra):

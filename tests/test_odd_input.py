@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from flaplog.backfill import safe
 from flaplog.cli import main
 
 FIXTURE = Path(__file__).parent / "fixtures" / "run1.xml"
@@ -83,3 +84,25 @@ def test_a_comment_fits_into_githubs_limit(tmp_path, capsys):
     (tmp_path / "c.jsonl").write_text("".join(rec(n, "fail", run="2", commit="c2") for n in names))
     main(["pr-comment", "--history", str(tmp_path / "h.jsonl"), "--current", str(tmp_path / "c.jsonl"), "--compare"])
     assert len(capsys.readouterr().out) < 65536
+
+
+def test_overlapping_patterns_read_a_file_once(tmp_path, capsys):
+    (tmp_path / "x.xml").write_text('<testsuite><testcase name="t"/></testsuite>')
+    main(["ingest", str(tmp_path / "x.xml"), str(tmp_path / "*.xml"), "--history", str(tmp_path / "h"), "--commit", "c", "--run", "1", "--env=-py3"])
+    assert "+1 results from 1 file(s)" in capsys.readouterr().out
+
+
+def test_numbers_as_commits_and_results_without_a_run(tmp_path, capsys):
+    (tmp_path / "h").write_text("".join(f'{{"test": "t", "commit": 5, "outcome": "{o}"}}\n' for o in ("pass", "fail", "fail")))
+    assert main(["analyze", str(tmp_path / "h")]) == 0
+    assert "in **2 of 3** recorded runs" in capsys.readouterr().out
+
+
+def test_a_pattern_that_is_no_pattern(tmp_path, capsys, monkeypatch):
+    assert main(["backfill", "--repo", "o/r", "--out", str(tmp_path), "--artifact", "("]) == 1
+    assert "flaplog backfill:" in capsys.readouterr().err
+
+
+def test_folder_names_for_labels():
+    assert [safe(x) for x in ("..", ".git", "a/b", "")] == ["default", "git", "a_b", "default"]
+    assert len(safe("测试" * 60)) < 100 and safe("x" * 300) != safe("x" * 299 + "y")

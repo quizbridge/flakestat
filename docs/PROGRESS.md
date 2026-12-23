@@ -8,6 +8,13 @@ Working notes so any session can pick up where the last one stopped. Newest firs
 - Repository starts **private**; the owner makes it public when v0.1 is ready.
 - Feature work happens on branches. Merging to `main`, releases, PyPI and replies to issues need the owner's yes.
 
+## 2026-12-23 — audit in four roles (branch `audit-findings`)
+
+A README user, a statistician, a CI with many jobs and an attacker went through the program: 23 findings, 22 fixed (see CHANGELOG).
+
+- Not fixed: a data branch whose `history` is a file gives the message about permissions.
+- Measured again: 20 jobs that push at the same moment (each push takes 1 s): before, 2 to 5 jobs failed; now none, and all results are on the branch.
+
 ## 2026-12-22 — whole program tried again (branch `audit-0.2.1`)
 
 - Read 321 XML files from 260 public repositories (found with GitHub's code search; not kept here): 10,740 results. Counts of tests and failures agree with a plain count of the tags in every file. 10 files are refused, each is not XML (a comment with `--`, two declarations, cut off).
@@ -52,7 +59,7 @@ Checked by hand, from the log of the newest failed attempt: the first row of the
 ## 2026-12-22 — Pass rates for LLM tests (branch `pass-rates`)
 
 - 0.1.0 is released (PyPI, GitHub).
-- `compare.py`: Fisher's exact test per (env, test); exact stratified test over all of them (convolution of hypergeometric distributions); Newcombe interval per test, Sato's interval for the Mantel-Haenszel difference overall; 5% split between "all together" and "any single test" (Holm). Checked against scipy's `fisher_exact`, by hand, and by simulation (false alarms 1.5–2.3%, coverage of the overall interval 93–95%).
+- `compare.py`: Fisher's exact test per (env, test); exact stratified test over all of them (convolution of hypergeometric distributions); Newcombe interval per test, for all tests Newcombe's interval on the weighted rates with their effective sample sizes (since 2026-12-23; before, Sato's, which was far too narrow for one answer per test); 5% split between "all together" and "any single test" (Holm). Checked against scipy's `fisher_exact`, by hand, and by simulation (false alarms 1.5–2.3%, coverage of the overall interval 93–97% for 1 to 100 tests with 1 to 25 answers).
 - `junit.py`: pytest-repeat ids (format read from its source) become `"sample": i` of one test, only when all numbers 1..N are present.
 - `record.sh`: with `fail-on-drop`, no report, no readable history or nothing to compare is a failure.
 - Known gaps: no model of day-to-day variation between runs (results within a run are treated as independent); not tried on a real LLM suite.

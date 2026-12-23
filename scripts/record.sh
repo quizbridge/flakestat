@@ -28,6 +28,7 @@ safe_label=$(PYTHONPATH="$src" "$python" -c 'import sys; from flaplog.backfill i
 remote="${FS_REMOTE:-${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}.git}"
 work="${RUNNER_TEMP}/flaplog-data"
 current="${RUNNER_TEMP}/flaplog-current.jsonl"
+push_log="${RUNNER_TEMP}/flaplog-push.log"
 event="${GITHUB_EVENT_NAME:-push}"
 if [ -n "${FS_TOKEN:-}" ]; then
   # through the environment, so the token does not show up in the process list
@@ -49,7 +50,7 @@ esac
 rm -f "$current"
 set -f  # split the patterns into words, but let flaplog expand them
 # shellcheck disable=SC2086
-if ! flaplog ingest $FS_JUNIT --history "$current" --commit "$GITHUB_SHA" --run "$run" --env "${FS_ENV:-}"; then
+if ! flaplog ingest $FS_JUNIT --history "$current" --commit "$GITHUB_SHA" --run "$run" --env="${FS_ENV:-}"; then
   if [ "${FS_FAIL_ON_DROP:-false}" = "true" ]; then  # e.g. the test process crashed: not a pass
     echo "::error::flaplog: no JUnit files match '$FS_JUNIT', so pass rates cannot be compared"
     exit 1
@@ -62,7 +63,7 @@ set +f
 fetch() {
   rm -rf "$work"
   local status=0
-  git ls-remote --exit-code --heads "$remote" "$FS_BRANCH" >/dev/null || status=$?
+  git ls-remote --exit-code "$remote" "refs/heads/$FS_BRANCH" >/dev/null || status=$?
   if [ "$status" -eq 0 ]; then
     git clone --quiet --depth 1 --branch "$FS_BRANCH" "$remote" "$work" || return 1
   elif [ "$status" -eq 2 ]; then  # the branch does not exist yet
@@ -77,22 +78,42 @@ fetch() {
 if [ "$record" = true ]; then
   # One new file per run and job, so parallel matrix jobs never edit the same file.
   # If a push loses a race, start again from the branch as it is now.
-  for attempt in 1 2 3 4 5; do
+  attempt=0
+  races=0
+  while :; do
     if fetch; then
       out="$work/history/$safe_label/$run.jsonl"
       mkdir -p "$(dirname "$out")"
+      n=1
+      while [ -e "$out" ] && ! cmp -s "$current" "$out"; do  # another job of this run has the same label
+        n=$((n + 1))
+        out="$work/history/$safe_label/$run-$n.jsonl"
+      done
       cp "$current" "$out"
       if [ -n "${FS_KEEP_RUNS:-}" ] && [ "$FS_KEEP_RUNS" != "0" ]; then
         flaplog prune "$work/history" --keep-runs "$FS_KEEP_RUNS" > /dev/null
       fi
       git -C "$work" add -A history
+      if git -C "$work" diff --cached --quiet; then break; fi  # that job had the same results
       git -C "$work" -c user.name="github-actions[bot]" \
         -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
         commit --quiet -m "flaplog: record run $run ($label)"
-      if git -C "$work" push --quiet "$remote" "HEAD:refs/heads/$FS_BRANCH"; then
+      if LC_ALL=C git -C "$work" push --quiet "$remote" "HEAD:refs/heads/$FS_BRANCH" 2> "$push_log"; then
         break
       fi
+      cat "$push_log" >&2
+      # Another job was faster. Wait for a random time, or the jobs would meet again and again.
+      if grep -qE 'fetch first|non-fast-forward|cannot lock ref|incorrect old value|failed to update ref' "$push_log"; then
+        races=$((races + 1))
+        if [ "$races" -eq 25 ]; then
+          echo "::warning::flaplog: this run is not recorded, because other jobs kept updating branch $FS_BRANCH at the same moment"
+          break
+        fi
+        sleep $((RANDOM % (races < 8 ? races + 1 : 9)))
+        continue
+      fi
     fi
+    attempt=$((attempt + 1))
     if [ "$attempt" -eq 5 ]; then
       echo "::error::flaplog: could not update branch $FS_BRANCH (needs contents: write)"
       exit 1
@@ -143,5 +164,8 @@ if [ "${FS_FAIL_ON_DROP:-false}" = "true" ] && [ "$dropped" = true ]; then
 fi
 
 if [ "${FS_FAIL_ON_FLAKY:-false}" = "true" ]; then
-  flaplog analyze "${sources[@]}" --fail-on-flaky > /dev/null
+  if ! flaplog analyze "${sources[@]}" --fail-on-flaky > /dev/null; then
+    echo "::error::flaplog: there are flaky tests (see the job summary)"
+    exit 1
+  fi
 fi

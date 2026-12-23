@@ -78,6 +78,17 @@ def test_false_alarms_and_coverage():
     assert 0.92 <= covered / 500 <= 0.98
 
 
+@pytest.mark.parametrize("tests, before, now", [(2, 20, 1), (10, 20, 1), (20, 20, 1), (5, 60, 3)])
+def test_interval_for_all_tests_with_few_answers(tests, before, now):
+    rnd, hit, rounds = random.Random(5), 0, 1500
+    rates = [rnd.uniform(0.02, 0.3) for _ in range(tests)]
+    for _ in range(rounds):
+        strata = [((sum(rnd.random() < p for _ in range(before)), before), (sum(rnd.random() < p for _ in range(now)), now)) for p in rates]
+        interval = _overall(strata)[2]
+        hit += interval is None or interval[0] <= 0 <= interval[1]
+    assert hit / rounds > 0.93
+
+
 def test_environments_window_and_own_run():
     old = [r for i in range(5) for r in runs("t", 10, 10, f"old{i}")]      # used to fail always
     recent = [r for i in range(3) for r in runs("t", 0, 10, f"new{i}")]
@@ -103,16 +114,27 @@ def case(name, failed=False):
 
 def test_repetitions_by_pytest_repeat_are_one_test(tmp_path):
     xml = tmp_path / "r.xml"
-    xml.write_text(REPEATED % "".join(
-        [case(f"ask[{i}-3]", i == 2) for i in (1, 2, 3)] + [case(f"ask[hours-{i}-2]") for i in (1, 2)]
-        + [case("add[2-3]", True), case("add[1-3]")]))  # ordinary parameters: 3-3 is missing
+    xml.write_text(REPEATED % "".join([case(f"ask[{i}-3]", i == 2) for i in (1, 2, 3)] + [case(f"ask[hours-{i}-3]") for i in (1, 2, 3)]))
     records = list(read_junit(xml, "c1", "7"))
     assert [(r["test"], r.get("sample")) for r in records] == [
-        ("m::ask", 1), ("m::ask", 2), ("m::ask", 3), ("m::ask[hours]", 1), ("m::ask[hours]", 2),
-        ("m::add[2-3]", None), ("m::add[1-3]", None)]
+        ("m::ask", 1), ("m::ask", 2), ("m::ask", 3), ("m::ask[hours]", 1), ("m::ask[hours]", 2), ("m::ask[hours]", 3)]
     reports = {r.test: r for r in analyse(records)}
     assert reports["m::ask"].verdict == "proven_flaky" and reports["m::ask"].failures == 1
-    assert failed_tests(records) == ["m::add[2-3]", "m::ask"]
+    assert failed_tests(records) == [("m::ask", "")]
+
+
+@pytest.mark.parametrize("names", [
+    ["add[1-3]", "add[2-3]"],  # 3-3 is missing
+    ["grid[1-1]", "grid[2-1]", "grid[1-2]", "grid[2-2]"],  # rows and columns
+    ["div[1-2]", "div[2-2]", "plain"],  # no --count: plain ran once
+    ["sum[1-1000000000]"], ["sum[1-" + "9" * 5000 + "]"],
+])
+def test_parameters_that_look_like_repetitions_are_different_tests(tmp_path, names):
+    xml = tmp_path / "r.xml"
+    xml.write_text(REPEATED % "".join(case(n, failed=i == 0) for i, n in enumerate(names)))
+    records = list(read_junit(xml, "c1", "7"))
+    assert [r["test"] for r in records] == [f"m::{n}" for n in names]
+    assert [r.verdict for r in analyse(records)].count("proven_flaky") == 0
 
 
 def test_real_pytest_repeat(tmp_path):
@@ -152,7 +174,7 @@ def test_nothing_compared_is_not_a_pass(tmp_path, capsys):
     hist = write(tmp_path / "h.jsonl", runs("bot", 4, 50, "1"))
     skipped = write(tmp_path / "s.jsonl", [{"test": "bot", "commit": "c", "run": "2", "env": "", "outcome": "skip"}])
     assert main(["compare", "--history", hist, "--current", skipped, "--fail-on-drop"]) == 1
-    assert "Nothing to compare" in capsys.readouterr().out
+    assert "No test ran in this run." in capsys.readouterr().out
     first = write(tmp_path / "none.jsonl", [])  # the very first run has no history yet: fine
     assert main(["compare", "--history", first, "--current", hist, "--fail-on-drop"]) == 0
 
@@ -166,3 +188,11 @@ def test_pull_request_comment_does_not_excuse_a_drop(tmp_path, capsys):
     main(["pr-comment", "--history", hist, "--current", now, "--compare"])
     out = capsys.readouterr().out
     assert "probably not the cause" not in out and "the pass rate dropped" in out
+
+
+def test_no_test_ran(tmp_path, capsys):
+    hist, now = write(tmp_path / "h.jsonl", runs("bot", 1, 9, "1")), write(tmp_path / "now.jsonl", [])
+    assert main(["compare", "--history", hist, "--current", now, "--fail-on-drop"]) == 1
+    assert "No test ran in this run." in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        main(["compare", "--history", hist, "--current", now, "--last", "0"])

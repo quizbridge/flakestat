@@ -12,6 +12,17 @@ Found by going through the whole program again with input as it really arrives.
 - Fixed: `backfill --env` kept only the first of several matching artifacts of a run, and one unreadable report made it drop the whole artifact.
 - Fixed: a pull request comment with `compare` could be longer than GitHub accepts.
 - Fixed: jobs whose labels are written in Chinese, Russian, Arabic, ... could overwrite each other's results on the data branch, because both labels became "______".
+- Fixed: tests with two parameters (`test_grid[1-3]`, `[2-3]`, `[3-3]`) were taken for three tries of one test, so a bug in one of them was "proven flaky"; an id like `test_sum[1-1000000000]` used up all memory. Repetitions are recognised only if the whole report comes from `pytest --count N`.
+- Fixed: with several jobs, a green job replaced the pull request comment of a red one. Every `env` has its own comment now.
+- Fixed: the pull request comment excused a failure on Windows because the test is flaky on Linux.
+- Fixed: jobs with the same label overwrote each other's results, or failed with "nothing to commit"; a dozen jobs that finished together failed because of their own race. A race can no longer make a build red.
+- Fixed: a failure that was repeated on the same commit still counted as "flaky (suspected)".
+- Fixed: `fail-on-drop` passed when no test ran.
+- Fixed: without re-runs, flake rates were too low and their interval was wrong. They are lower bounds now ("at least 20%"; in JSON, `ci95` is null and `unclear_failures` says how many failures are open).
+- Fixed: the interval for all tests together in `compare` was too narrow for few answers per test.
+- Fixed: a flaky test that was deleted kept `fail-on-flaky` red. New verdict: no longer run (`gone`).
+- Fixed: test names with backticks and labels with `|` could break out of the report; a comment by an outsider could be taken for flaplog's own.
+- Fixed: labels that start with `-` or `.` or are very long, a branch whose name ends like the data branch, overlapping patterns, and several inputs that ended in a traceback.
 - Fixed: missing folders and files that are not a history give a message with file and line instead of a traceback.
 
 ## 0.2.0

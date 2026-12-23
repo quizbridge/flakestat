@@ -6,7 +6,7 @@ import pytest
 
 from flaplog import analyse, flaky_runs, red_build_probability, wilson
 from flaplog.analysis import _recovered
-from flaplog.cli import main
+from flaplog.cli import main, markdown, prune
 from flaplog.junit import read_junit
 
 FIXTURE = Path(__file__).parent / "fixtures" / "run1.xml"
@@ -207,3 +207,50 @@ def test_prune_keeps_newest_runs_per_environment(tmp_path, capsys):
     assert "removed 2" in capsys.readouterr().out
     assert sorted(p.name for p in (tmp_path / "linux").iterdir()) == ["10-2.jsonl", "100-1.jsonl"]
     assert [p.name for p in (tmp_path / "win").iterdir()] == ["5-1.jsonl"]
+
+
+def line(outcomes, test="t", first=0):
+    """One run per commit."""
+    return [rec(test, f"c{i}", o, run=str(i)) for i, o in enumerate(outcomes, first)]
+
+
+def test_failing_again_on_the_same_commit_is_no_flake():
+    history = line(["pass"]) + [rec("t", "c1", "fail", run=r) for r in ("1", "1b", "1c")] + line(["pass", "pass"], first=2)
+    assert by_test(history)["t"].verdict == "passing"
+
+
+def test_without_reruns_the_rate_is_a_lower_bound(tmp_path, capsys):
+    history = line(["pass", "fail", "pass", "fail", "fail", "pass", "pass"])
+    r = by_test(history)["t"]
+    assert (r.verdict, r.failures, r.unclear_failures, r.to_dict()["ci95"]) == ("suspected_flaky", 3, 2, None)
+    text = markdown(analyse(history), history)
+    assert "| at least 20.0% |" in text and "in at least **1 of 7** recorded runs." in text
+    assert by_test(line(["pass", "fail", "pass", "pass"]))["t"].unclear_failures == 0
+
+
+def test_a_deleted_test_does_not_stay_flaky():
+    history = [rec("old", "c0", "fail", run="0"), rec("old", "c0", "pass", run="0b"), rec("broken", "c0", "fail", run="0b")]
+    assert {r.verdict for r in analyse(history + line(["pass"] * 9, first=1))} == {"proven_flaky", "failing", "passing"}
+    reports = by_test(history + line(["pass"] * 30, first=1))
+    assert (reports["old"].verdict, reports["broken"].verdict) == ("gone", "gone")
+    assert reports["old"].evidence == ["flaky earlier, but not in the last 30 runs"]
+
+
+def test_a_test_that_runs_now_and_then_is_not_deleted():
+    history = line(["pass"] * 100)
+    history += [rec("weekly", f"c{i}", o, run=str(i)) for i in (0, 20, 40, 60, 80) for o in (["pass", "fail"][i == 40],)]
+    assert by_test(history)["weekly"].verdict == "suspected_flaky"
+
+
+def test_a_pipe_in_a_label_does_not_break_the_table():
+    history = [rec("t", "c1", o, env="linux | py3", run=r) for o, r in (("pass", "1"), ("fail", "2"))]
+    row = next(x for x in markdown(analyse(history), history).splitlines() if x.startswith("| `t`"))
+    assert "[linux \\| py3]" in row
+
+
+def test_prune_counts_runs_not_files(tmp_path):
+    env = tmp_path / "linux"
+    env.mkdir()
+    for name in ("9-1", "10-1", "10-1-2", "11-1", "11-1-2"):
+        (env / f"{name}.jsonl").write_text("")
+    assert prune(tmp_path, 2) == 1 and not (env / "9-1.jsonl").exists()

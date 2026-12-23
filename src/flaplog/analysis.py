@@ -8,11 +8,12 @@ Evidence, strongest first:
   different runs (or in different attempts of a test runner that retries).
   Same code, same setup, different result -- nothing but nondeterminism explains it.
 - suspected_flaky: a failure on one commit, with passes on the commits right
-  before and after it in the same environment (and the failure never repeated).
+  before and after it in the same environment, and the failure was never repeated.
   Not when TOGETHER or more tests did this on the same commit: that is a broken commit.
 - failing: the most recent result in some environment is a failure.
 - recovered: was flaky, but has passed so often since the last flake that it would
   have failed again by now (see _recovered).
+- gone: was flaky or failing, and has not run since then (see _gone): deleted or renamed.
 - passing: everything else (no failures, or failures that were later fixed).
 
 Two results of one test in the same run are not proof: they are usually two tests with the
@@ -24,8 +25,9 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 OUTCOMES = {"pass": "pass", "passed": "pass", "fail": "fail", "failed": "fail", "error": "fail", "skip": None, "skipped": None}
-VERDICTS = ["proven_flaky", "suspected_flaky", "failing", "recovered", "passing"]
+VERDICTS = ["proven_flaky", "suspected_flaky", "failing", "recovered", "gone", "passing"]
 FLAKY = ("proven_flaky", "suspected_flaky")
+GONE = 10  # runs without a test after which it may count as deleted
 TOGETHER = 5  # this many tests failing at once point to one shared cause, not to that many flaky tests
 Z95 = 1.959963984540054
 
@@ -49,6 +51,7 @@ class TestReport:
     failures: int
     flake_runs: int = 0          # runs on code where the test is known to pass
     flake_failures: int = 0      # failures among those runs
+    unclear_failures: int = 0    # failures that may be flakes or a real bug; if there are any, the rate is a lower bound
     evidence: list = field(default_factory=list)
     flaked_in: set = field(default_factory=set)  # (env, run) of the flakes counted above
 
@@ -57,14 +60,21 @@ class TestReport:
         return self.flake_failures / self.flake_runs if self.flake_runs else 0.0
 
     @property
+    def rate_text(self):
+        if self.unclear_failures:
+            return f"at least {self.flake_rate:.1%}"
+        lo, hi = self.interval
+        return f"{self.flake_rate:.1%} ({lo:.1%}–{hi:.1%})"
+
+    @property
     def interval(self):
         return wilson(self.flake_failures, self.flake_runs)
 
     def to_dict(self):
         lo, hi = self.interval
         return {"test": self.test, "verdict": self.verdict, "runs": self.runs, "failures": self.failures,
-                "flake_rate": round(self.flake_rate, 4), "ci95": [round(lo, 4), round(hi, 4)],
-                "evidence": self.evidence}
+                "flake_rate": round(self.flake_rate, 4), "ci95": None if self.unclear_failures else [round(lo, 4), round(hi, 4)],
+                "unclear_failures": self.unclear_failures, "evidence": self.evidence}
 
 
 def normalise(record):
@@ -90,10 +100,11 @@ def _results(history):
 
 
 def _isolated(commits):
-    """Commits that only failed, right between two commits that passed."""
+    """Commits with one result, a failure, right between two commits that passed. Failing twice is no accident."""
     names = list(commits)
     failed = [all(o == "fail" for _, o in commits[c]) for c in names]
-    return [names[i] for i in range(1, len(names) - 1) if failed[i] and not failed[i - 1] and not failed[i + 1]]
+    return [names[i] for i in range(1, len(names) - 1)
+            if failed[i] and len(commits[names[i]]) == 1 and not failed[i - 1] and not failed[i + 1]]
 
 
 def _recovered(outcomes):
@@ -109,24 +120,40 @@ def _recovered(outcomes):
     return clean if (1 - rate) ** clean < 0.05 else 0
 
 
+def _gone(ran, order):
+    """In how many runs since its last result did a test not run? 0 if it may well come back.
+
+    A test that only runs now and then has been away before, so the pause must be longer than any earlier one.
+    """
+    at = sorted({order[run] for run in ran})
+    pause = len(order) - 1 - at[-1]
+    return pause if pause >= GONE and pause > max((b - a for a, b in zip(at, at[1:])), default=0) else 0
+
+
 def analyse(history):
     """Return one TestReport per test, most worrying first."""
     results = _results(history)
+    order = defaultdict(dict)  # env -> run -> its place
+    for i, rec in enumerate(history):
+        runs = order[rec.get("env", "")]
+        runs.setdefault(rec.get("run", f"#{i}"), len(runs))
     together = Counter((env, c) for envs in results.values() for env, commits in envs.items() for c in _isolated(commits))
-    reports = [_report(test, envs, together) for test, envs in results.items()]
+    reports = [_report(test, envs, together, order) for test, envs in results.items()]
     reports.sort(key=lambda r: (VERDICTS.index(r.verdict), -r.interval[0], -r.failures, r.test))
     return reports
 
 
-def _report(test, envs, together):
+def _report(test, envs, together, order):
     everything = [o for commits in envs.values() for results in commits.values() for _, o in results]
     r = TestReport(test, "passing", len(everything), everything.count("fail"))
-    proven, suspected, failing, recovered = [], [], [], []
+    proven, suspected, failing, recovered, gone = [], [], [], [], []
     counted = {True: [], False: []}  # is the environment still flaky? -> [(env, run, outcome)]
+    unclear = 0
 
     for env, commits in envs.items():
         where = f" [{env}]" if env else ""
-        isolated = [c for c in _isolated(commits) if together[env, c] < TOGETHER]
+        alone = _isolated(commits)
+        isolated = [c for c in alone if together[env, c] < TOGETHER]
         on_good_code, here_proven, here_suspected = [], [], []
         for commit, results in commits.items():
             outcomes = [o for _, o in results]
@@ -137,25 +164,33 @@ def _report(test, envs, together):
                 here_proven.append(f"{commit[:12]}{where}: {outcomes.count('pass')} pass, {outcomes.count('fail')} fail")
             elif commit in isolated:
                 here_suspected.append(f"{commit[:12]}{where}: failed between passing commits")
+        last_commit = list(commits)[-1]
+        fails = all(o == "fail" for _, o in commits[last_commit])
         clean = _recovered([o for _, _, o in on_good_code]) if here_proven or here_suspected else 0
-        if clean:
+        away = _gone([run for results in commits.values() for run, _ in results], order[env])
+        if away and (fails or not clean and (here_proven or here_suspected)):
+            gone.append(f"{'failing' if fails else 'flaky'} earlier, but not in the last {away} runs{where}")
+            fails, clean = False, away
+        elif clean:
             recovered.append(f"flaky earlier, no flake in the last {clean} runs{where}")
         else:
             proven += here_proven
             suspected += here_suspected
+            if here_proven or here_suspected:  # failed once, and so did a neighbour: nobody knows why
+                unclear += sum(len(commits[c]) == 1 and commits[c][0][1] == "fail" and c not in alone for c in list(commits)[1:-1])
         counted[not clean] += on_good_code
-        last_commit = list(commits)[-1]
-        if all(o == "fail" for _, o in commits[last_commit]):
+        if fails:
             failing.append(f"latest commit {last_commit[:12]}{where} fails")
 
     r.verdict = ("proven_flaky" if proven else "suspected_flaky" if suspected else "failing" if failing
-                 else "recovered" if recovered else "passing")
-    r.evidence = proven + suspected + failing + recovered
+                 else "recovered" if recovered else "gone" if gone else "passing")
+    r.evidence = proven + suspected + failing + recovered + gone
     # a rate that is over does not belong in the current one
     runs = counted[True] if proven or suspected else counted[True] + counted[False]
     r.flake_runs, r.flake_failures = len(runs), sum(o == "fail" for _, _, o in runs)
     if r.verdict in FLAKY:
         r.flaked_in = {(env, run) for env, run, o in runs if o == "fail"}
+        r.unclear_failures = unclear
     return r
 
 
@@ -174,7 +209,7 @@ def red_build_probability(reports):
 
 def flaky_runs(history, reports):
     """Count recorded runs: (all, with at least one flaky failure, [(env, run, tests that flaked together)])."""
-    total = {(rec.get("env", ""), rec.get("run")) for rec in history}
+    total = {(rec.get("env", ""), rec.get("run", f"#{i}")) for i, rec in enumerate(history)}
     flakes = Counter(key for r in reports for key in r.flaked_in)
     shared = [(env, run, n) for (env, run), n in flakes.most_common() if n >= TOGETHER]
     return len(total), len(flakes), shared

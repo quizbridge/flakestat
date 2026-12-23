@@ -1,4 +1,5 @@
 """Build history from past GitHub Actions runs that uploaded JUnit XML as artifacts."""
+import hashlib
 import http.client
 import io
 import json
@@ -17,7 +18,8 @@ from flaplog.junit import read_junit
 def safe(label):
     """A folder name for a label. Letters outside ASCII become numbers, so that 测试 and 构建 do not share a folder."""
     label = "".join(c if c.isascii() else c.encode("utf-8", "surrogateescape").hex() for c in label)
-    return re.sub(r"[^A-Za-z0-9._-]", "_", label) or "default"
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", label).lstrip(".") or "default"  # not "..", not ".git"
+    return name if len(name) <= 100 else f"{name[:80]}-{hashlib.sha256(name.encode()).hexdigest()[:12]}"
 
 
 def _open(url, token):

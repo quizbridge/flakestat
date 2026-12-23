@@ -131,6 +131,10 @@ def flakes(jobs):
                 break
 
 
+def _workflow(run):
+    return run["name"] or run.get("path") or "(no name)"  # GitHub allows null here
+
+
 def scan(api, repo, token, max_runs=1000, branch=None, progress=lambda text: None):
     """Look at the newest completed runs (pull requests included: a re-run does not change the commit)."""
     progress(f"listing up to {max_runs} runs")
@@ -141,7 +145,7 @@ def scan(api, repo, token, max_runs=1000, branch=None, progress=lambda text: Non
         dates = sorted(r["created_at"][:10] for r in runs)
         result.first, result.last = dates[0], dates[-1]
     # skipped, cancelled and never started runs could not show a flake
-    per_workflow = Counter(r["name"] for r in runs if r["conclusion"] in ("success", *FAILED))
+    per_workflow = Counter(_workflow(r) for r in runs if r["conclusion"] in ("success", *FAILED))
     found = {}
     for run in runs:
         if run["run_attempt"] < 2:
@@ -160,8 +164,8 @@ def scan(api, repo, token, max_runs=1000, branch=None, progress=lambda text: Non
         result.flaked += 1
         waits = []
         for failed, passed in flaked:
-            key = (run["name"], failed[0]["name"])
-            job = found.setdefault(key, Job(*key, per_workflow[run["name"]]))
+            key = (_workflow(run), failed[0]["name"])
+            job = found.setdefault(key, Job(*key, per_workflow[key[0]]))
             job.flaked += 1
             for attempt in failed:
                 start, end = _time(attempt["started_at"]), _time(attempt["completed_at"])

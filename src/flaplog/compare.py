@@ -17,7 +17,7 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass
 
-from flaplog.analysis import Z95, normalise, wilson
+from flaplog.analysis import normalise, wilson
 
 ALPHA = 0.05  # chance that a comparison reports any drop at all when nothing changed
 
@@ -33,10 +33,7 @@ class Change:
 
     @property
     def interval(self):
-        """95% interval for the change in pass rate (Newcombe's method, built from Wilson intervals)."""
-        p0, p1 = self.before[0] / self.before[1], self.now[0] / self.now[1]
-        (lo0, hi0), (lo1, hi1) = wilson(*self.before), wilson(*self.now)
-        return (p0 - p1 - math.hypot(hi1 - p1, p0 - lo0), p0 - p1 + math.hypot(p1 - lo1, hi0 - p0))
+        return _newcombe(self.before, self.now)
 
 
 @dataclass
@@ -77,22 +74,28 @@ def drop_p(strata):
     return min(1.0, sum(dist[observed - offset:]))
 
 
+def _newcombe(before, now):
+    """95% interval for the change in pass rate, built from two Wilson intervals; before, now: (failures, results)."""
+    p0, p1 = before[0] / before[1], now[0] / now[1]
+    (lo0, hi0), (lo1, hi1) = wilson(*before), wilson(*now)
+    return (p0 - p1 - math.hypot(hi1 - p1, p0 - lo0), p0 - p1 + math.hypot(p1 - lo1, hi0 - p0))
+
+
 def _overall(strata):
-    """Pass rates before and now with Mantel-Haenszel weights, and Sato's 95% interval for the change."""
-    weight = before = now = p = q = 0.0
-    for (f0, n0), (f1, n1) in strata:
-        n = n0 + n1
-        w = n0 * n1 / n
-        weight += w
-        before += w * f0 / n0
-        now += w * f1 / n1
-        p += (n1 ** 2 * f0 - n0 ** 2 * f1 + n0 * n1 * (n0 - n1) / 2) / n ** 2
-        q += (f1 * (n0 - f0) + f0 * (n1 - f1)) / (2 * n)
-    change = (now - before) / weight  # in the failure rate
-    if not before and not now:
-        return 1.0, 1.0, None
-    half = Z95 * math.sqrt(max(0.0, change * p + q)) / weight
-    return 1 - before / weight, 1 - now / weight, (max(-1.0, -change - half), min(1.0, -change + half))
+    """Pass rates before and now with Mantel-Haenszel weights, and a 95% interval for the change.
+
+    The interval treats each side as one sample with the size that gives a weighted mean the same variance.
+    With as many results for every test, that is simply all results together.
+    """
+    weights = [n0 * n1 / (n0 + n1) for (_, n0), (_, n1) in strata]
+    total = sum(weights)
+    sides = []
+    for side in (0, 1):
+        rate = sum(w * s[side][0] / s[side][1] for w, s in zip(weights, strata)) / total
+        size = total ** 2 / sum(w ** 2 / s[side][1] for w, s in zip(weights, strata))
+        sides.append((rate * size, size))
+    before, now = (f / n for f, n in sides)
+    return 1 - before, 1 - now, _newcombe(*sides) if before or now else None
 
 
 def compare(history, current, last=20):
@@ -133,8 +136,6 @@ def compare(history, current, last=20):
     changes.sort(key=lambda c: (c.p, c.test, c.env))
     result.p = drop_p(strata)
     result.before, result.now, result.interval = _overall(strata)
-    if len(changes) == 1 and result.interval:
-        result.interval = changes[0].interval  # better than the large-sample formula for a few results
     # Two questions share the 5%: did the whole suite drop, and did any single test? (With one test
     # they are the same question.) Holm's method divides the second half among the tests.
     level = ALPHA if len(changes) == 1 else ALPHA / 2

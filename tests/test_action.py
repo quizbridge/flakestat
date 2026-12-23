@@ -232,3 +232,28 @@ def test_fail_on_drop(tmp_path, remote):
     # the tests crashed and wrote nothing: that is not a pass
     assert record(tmp_path, remote, tmp_path / "none.xml", 5, 1, **gate)[0].returncode == 1
     assert record(tmp_path, tmp_path / "missing.git", usual, 6, 1, **gate, **pr)[0].returncode == 1
+
+
+def test_jobs_with_the_same_label_keep_all_results(tmp_path, remote):
+    green = tmp_path / "green.xml"
+    green.write_text('<testsuite><testcase classname="m" name="other"/></testsuite>')
+    for i, junit in enumerate((FIXTURE, green, green)):  # two shards, and a third job with the same results
+        proc, summary = record(tmp_path / str(i), remote, junit, 1, 1)
+        assert proc.returncode == 0, proc.stderr
+    assert branch_files(remote) == ["history/linux/1-1-2.jsonl", "history/linux/1-1.jsonl"]
+    assert "4 tests" in summary
+
+
+def test_a_branch_with_a_similar_name_is_not_the_data_branch(tmp_path, remote):
+    assert record(tmp_path / "a", remote, FIXTURE, 1, 1, FS_BRANCH="alice/flaplog-data")[0].returncode == 0
+    proc, _ = record(tmp_path / "b", remote, FIXTURE, 1, 1, env="-py3.12")  # and a label like an option
+    assert proc.returncode == 0, proc.stderr
+    assert branch_files(remote) == ["history/-py3.12/1-1.jsonl"]
+
+
+def test_flaky_tests_fail_the_step_with_a_reason(tmp_path, remote):
+    green = tmp_path / "green.xml"
+    green.write_text(FIXTURE.read_text().replace('<failure message="TimeoutError">network timed out</failure>', ""))
+    record(tmp_path, remote, FIXTURE, 100, 1)
+    proc, _ = record(tmp_path, remote, green, 100, 2, fail="true")
+    assert proc.returncode == 1 and "::error::flaplog: there are flaky tests" in proc.stdout

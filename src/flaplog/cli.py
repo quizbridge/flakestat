@@ -9,10 +9,11 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from flaplog import scan as scanning
-from flaplog.analysis import analyse, flaky_runs, red_build_probability, wilson
+from flaplog.analysis import analyse, flaky_runs, normalise, red_build_probability, wilson
 from flaplog.backfill import backfill
 from flaplog.compare import compare
 from flaplog.junit import read_junit
+from flaplog.pr import MAX_ROWS as MAX_COMMENT_ROWS
 from flaplog.pr import code, explain_failures, failed_tests, upsert_comment
 
 LABELS = {"proven_flaky": "flaky (proven)", "suspected_flaky": "flaky (suspected)",
@@ -46,7 +47,14 @@ def load_history(paths):
     records = []
     for f in files:
         with open(f, encoding="utf-8") as fh:
-            records += [json.loads(line) for line in fh if line.strip()]
+            for n, line in enumerate(fh, 1):
+                if line.strip():
+                    try:
+                        rec = json.loads(line)
+                        rec["test"], rec["commit"], normalise(rec)
+                    except (ValueError, TypeError, KeyError) as e:
+                        raise ValueError(f"{f}, line {n}: not a result written by `flaplog ingest` ({e})") from None
+                    records.append(rec)
     return records
 
 
@@ -57,7 +65,7 @@ def ingest(patterns, out, commit, run, env):
         for path in [pattern] if os.path.exists(pattern) else sorted(glob.glob(pattern, recursive=True)):
             try:
                 records = list(read_junit(path, commit, run, env))
-            except (OSError, ET.ParseError) as e:  # e.g. cut off when the test process crashed
+            except (OSError, ET.ParseError, ValueError, LookupError) as e:  # cut off when the tests crashed, odd encoding
                 print(f"warning: {path}: {e}", file=sys.stderr)
                 continue
             out.writelines(json.dumps(rec) + "\n" for rec in records)
@@ -94,7 +102,7 @@ def markdown(reports, history, show_all=False):
     return "\n".join(lines) + "\n"
 
 
-def compare_markdown(c):
+def compare_markdown(c, max_rows=MAX_ROWS):
     lines = ["# flaplog pass rates", ""]
     if not c.changes:
         return "\n".join(lines + ["Nothing to compare: no test of this run has earlier results in the same environment."]) + "\n"
@@ -110,12 +118,12 @@ def compare_markdown(c):
     if len(c.changes) > 1 and shown:
         lines.append(f"| **all {len(c.changes)} tests** | {c.before:.1%} | {c.now:.1%} | {_points(c.now - c.before, c.interval)} "
                      f"| {_p(c.p)} | {'**dropped**' if c.dropped else ''} |")
-    for x in shown[:MAX_ROWS]:
+    for x in shown[:max_rows]:
         (f0, n0), (f1, n1) = x.before, x.now
         lines.append(f"| {code(x.test)}{' [' + x.env + ']' if x.env else ''} | {n0 - f0}/{n0} ({1 - f0 / n0:.0%}) | {n1 - f1}/{n1} ({1 - f1 / n1:.0%}) "
                      f"| {_points(f0 / n0 - f1 / n1, x.interval)} | {_p(x.p)} | {'**dropped**' if x.dropped else ''} |")
-    if len(shown) > MAX_ROWS:
-        lines += ["", f"… and {len(shown) - MAX_ROWS} more."]
+    if len(shown) > max_rows:
+        lines += ["", f"… and {len(shown) - max_rows} more."]
     if shown and not c.any_drop:
         lines += ["", "\"No clear drop\" is not proof that nothing changed: the lower end of each interval is the drop these results cannot rule out."]
     for what, tests in [("ran in the last recorded run but not in this one", c.missing), ("have no earlier results", c.new)]:
@@ -186,6 +194,20 @@ def main(argv=None):
                           "GITHUB_API_URL and FLAPLOG_TOKEN)")
 
     args = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):  # on Windows a file or pipe gets a code page that lacks most letters
+        if hasattr(stream, "reconfigure") and not stream.isatty():
+            stream.reconfigure(encoding="utf-8")
+    try:
+        return run(args)
+    except (OSError, ValueError) as e:
+        print(f"flaplog {args.command}: {e}", file=sys.stderr)
+        return 1
+    except KeyError as e:
+        print(f"flaplog {args.command}: a result has no {e}", file=sys.stderr)
+        return 1
+
+
+def run(args):
     if args.command == "prune":
         removed = prune(Path(args.directory), args.keep_runs)
         print(f"{args.directory}: removed {removed} old run file(s)")
@@ -216,7 +238,7 @@ def main(argv=None):
         for p in problems:
             print(f"warning: {p}", file=sys.stderr)
         print(f"{args.out}: {written} run file(s) written from {looked} run(s)"
-              + (f", {len(problems)} artifact(s) failed" if problems else ""))
+              + (f", {len(problems)} problem(s)" if problems else ""))
         return 1 if problems else 0
     if args.command == "pr-comment":
         current = load_history([args.current])
@@ -224,7 +246,7 @@ def main(argv=None):
         rates = compare(history, current) if args.compare else None
         body = explain_failures(history, current, dropped=bool(rates and rates.any_drop))
         if rates:
-            body += "\n" + compare_markdown(rates).replace("# flaplog pass rates", "#### Pass rates")
+            body += "\n" + compare_markdown(rates, MAX_COMMENT_ROWS).replace("# flaplog pass rates", "#### Pass rates")
         print(body, end="")
         if args.post:
             with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
@@ -243,12 +265,8 @@ def main(argv=None):
         return 0
 
     if args.command == "compare":
-        try:
-            history = load_history(args.history)
-            result = compare(history, load_history([args.current]), args.last)
-        except (OSError, ValueError, KeyError) as e:
-            print(f"compare: {e}", file=sys.stderr)
-            return 1
+        history = load_history(args.history)
+        result = compare(history, load_history([args.current]), args.last)
         if args.format == "json":
             print(json.dumps({"baseline_runs": result.baseline_runs, "dropped": result.any_drop,
                               "all_tests": {"before": round(result.before, 4), "now": round(result.now, 4), "p": round(result.p, 6),
@@ -262,12 +280,8 @@ def main(argv=None):
         # tests that were skipped or crashed must not look like tests that are fine
         return 1 if args.fail_on_drop and (result.any_drop or (result.baseline_runs and not result.changes)) else 0
 
-    try:
-        history = load_history(args.history)
-        reports = analyse(history)
-    except (OSError, ValueError, KeyError) as e:
-        print(f"{' '.join(args.history)}: {e}", file=sys.stderr)
-        return 1
+    history = load_history(args.history)
+    reports = analyse(history)
     if args.format == "json":
         runs, red, _ = flaky_runs(history, reports)
         print(json.dumps({"runs": runs, "runs_with_flaky_failures": red,

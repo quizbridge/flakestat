@@ -8,13 +8,15 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from flaplog.junit import read_junit
 
 
-def _safe(label):
+def safe(label):
+    """A folder name for a label. Letters outside ASCII become numbers, so that 测试 and 构建 do not share a folder."""
+    label = "".join(c if c.isascii() else c.encode("utf-8", "surrogateescape").hex() for c in label)
     return re.sub(r"[^A-Za-z0-9._-]", "_", label) or "default"
 
 
@@ -88,12 +90,13 @@ def backfill(api, repo, token, out, artifact_pattern=r"junit|test", env=None,
     written, problems = 0, []
     found = runs(api, repo, token, workflow, branch, max_runs)
     for run in reversed(found):  # oldest first
+        files = defaultdict(list)  # with one env for all, several artifacts share a file
         for attempt, art in _artifacts(api, repo, token, run["id"]):
             run_id = f"{run['id']}-{attempt}"
             if art.get("expired") or not pattern.search(art["name"]):
                 continue
             label = env if env is not None else art["name"]
-            target = Path(out) / _safe(label) / f"{run_id}.jsonl"
+            target = Path(out) / safe(label) / f"{run_id}.jsonl"
             if target.exists():
                 continue
             try:
@@ -102,13 +105,17 @@ def backfill(api, repo, token, out, artifact_pattern=r"junit|test", env=None,
                 records = []
                 for name in sorted(archive.namelist()):
                     if name.lower().endswith(".xml"):
-                        with archive.open(name) as f:
-                            records += read_junit(f, run["head_sha"], run_id, label)
-            except (urllib.error.URLError, OSError, zipfile.BadZipFile, ET.ParseError) as e:
+                        try:
+                            with archive.open(name) as f:
+                                records += read_junit(f, run["head_sha"], run_id, label)
+                        except (ET.ParseError, ValueError, LookupError) as e:
+                            problems.append(f"run {run['id']} artifact {art['name']}, {name}: {e}")
+            except (urllib.error.URLError, OSError, zipfile.BadZipFile) as e:
                 problems.append(f"run {run['id']} artifact {art['name']}: {getattr(e, 'reason', e)}")
                 continue
-            if not records:
-                continue
+            if records:
+                files[target] += records
+        for target, records in files.items():
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
             written += 1

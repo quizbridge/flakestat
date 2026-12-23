@@ -24,7 +24,7 @@ flaplog() { PYTHONPATH="$src" "$python" -m flaplog.cli "$@"; }
 
 run="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 label="${FS_ENV:-default}"
-safe_label=$(printf '%s' "$label" | tr -c 'A-Za-z0-9._-' '_')
+safe_label=$(PYTHONPATH="$src" "$python" -c 'import sys; from flaplog.backfill import safe; sys.stdout.write(safe(sys.argv[1]))' "$label")
 remote="${FS_REMOTE:-${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}.git}"
 work="${RUNNER_TEMP}/flaplog-data"
 current="${RUNNER_TEMP}/flaplog-current.jsonl"

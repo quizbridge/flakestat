@@ -104,11 +104,11 @@ def case(name, failed=False):
 def test_repetitions_by_pytest_repeat_are_one_test(tmp_path):
     xml = tmp_path / "r.xml"
     xml.write_text(REPEATED % "".join(
-        [case(f"ask[{i}-3]", i == 2) for i in (1, 2, 3)] + [case(f"ask[tariff-{i}-2]") for i in (1, 2)]
+        [case(f"ask[{i}-3]", i == 2) for i in (1, 2, 3)] + [case(f"ask[hours-{i}-2]") for i in (1, 2)]
         + [case("add[2-3]", True), case("add[1-3]")]))  # ordinary parameters: 3-3 is missing
     records = list(read_junit(xml, "c1", "7"))
     assert [(r["test"], r.get("sample")) for r in records] == [
-        ("m::ask", 1), ("m::ask", 2), ("m::ask", 3), ("m::ask[tariff]", 1), ("m::ask[tariff]", 2),
+        ("m::ask", 1), ("m::ask", 2), ("m::ask", 3), ("m::ask[hours]", 1), ("m::ask[hours]", 2),
         ("m::add[2-3]", None), ("m::add[1-3]", None)]
     reports = {r.test: r for r in analyse(records)}
     assert reports["m::ask"].verdict == "proven_flaky" and reports["m::ask"].failures == 1

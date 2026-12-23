@@ -35,32 +35,41 @@ jobs:
           env: py${{ matrix.python-version }}
           comment: ${{ matrix.python-version == '3.12' }}  # one comment per PR, not one per job
 
-  # The action's shell script on the other runner systems (macOS still has bash 3.2).
-  action:
-    runs-on: ${{ matrix.os }}
+  # macOS still has bash 3.2. Its runners are often not available, so the script runs in that bash on Linux here
+  # and on a real Mac in macos.yml.
+  bash-3-2:
+    runs-on: ubuntu-latest
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15-intel, windows-latest]  # arm64 macOS runners were out of capacity (2026-12-21)
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo -e FLAPLOG_TEST_BASH=/usr/local/bin/bash bash:3.2 sh -c '
+            apk add --quiet --no-cache git python3 py3-pytest &&
+            bash --version | grep "version 3\.2" &&
+            PYTHONPATH=src python3 -m pytest -q -p no:cacheprovider tests/test_action.py'
+
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - if: runner.os == 'macOS'
-        run: |
-          pip install -e ".[test]"
-          pytest -q
+      - run: pip install -e ".[test]"
+      - run: pytest -q --ignore tests/test_action.py  # the next step runs the script itself
       - uses: ./
         id: flaplog
         with:
-          junit: tests/**/run1.xml
-          env: ${{ matrix.os }}
+          junit: tests/**/run1.xml tests/**/letters.xml
+          env: windows
           record: "false"
       - shell: bash
-        run: grep "tests.test_api::test_timeout" "${{ steps.flaplog.outputs.report }}"
+        run: |
+          grep "tests.test_api::test_timeout" "${{ steps.flaplog.outputs.report }}"
+          grep -F "test_greets[✓ 你好]" "${{ steps.flaplog.outputs.report }}"
 
   # The package as users get it: built, checked for PyPI, installed and run outside the source folder.
   package:

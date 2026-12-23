@@ -21,8 +21,8 @@ def remote(tmp_path):
     return path
 
 
-# the system bash: 3.2 on macOS, so running these tests there checks the script against it
-BASH = "/bin/bash" if os.path.exists("/bin/bash") else "bash"
+# the system bash: 3.2 on macOS, so running these tests there checks the script against it; CI also names a bash 3.2 on Linux
+BASH = os.environ.get("FLAPLOG_TEST_BASH") or ("/bin/bash" if os.path.exists("/bin/bash") else "bash")
 
 
 def record(tmp_path, remote, junit, run_id, attempt, sha="c0ffee", env="linux", fail="false", **extra):
@@ -100,6 +100,15 @@ def test_environment_label_is_sanitised_and_kept_apart(tmp_path, remote):
     proc, _ = record(tmp_path, remote, FIXTURE, 7, 1, env="windows / py3.12")
     assert proc.returncode == 0, proc.stderr
     assert branch_files(remote) == ["history/windows___py3.12/7-1.jsonl"]
+
+
+def test_labels_in_other_scripts_do_not_overwrite_each_other(tmp_path, remote):
+    for label in ("测试", "构建", "Prüfung"):  # jobs of one run
+        proc, _ = record(tmp_path / label, remote, FIXTURE, 1, 1, env=label)
+        assert proc.returncode == 0, proc.stderr
+    assert len(branch_files(remote)) == 3
+    proc, summary = record(tmp_path, remote, FIXTURE, 2, 1, env="测试")
+    assert len(branch_files(remote)) == 4 and "[测试]" in summary
 
 
 def test_no_reports_is_a_warning_not_a_failure(tmp_path, remote):

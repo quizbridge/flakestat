@@ -129,10 +129,10 @@ A test that asks a model a question will not pass every time, so "failed" says l
 > | Test | Before | Now | Change in points (95% CI) | p | |
 > |---|---:|---:|---:|---:|---|
 > | **all 2 tests** | 92.0% | 66.0% | -26 (-40 to -12) | <0.001 | **dropped** |
-> | `test_bot::test_answer[tariff]` [my-model] | 68/75 (91%) | 12/25 (48%) | -43 (-61 to -22) | <0.001 | **dropped** |
-> | `test_bot::test_answer[roaming]` [my-model] | 70/75 (93%) | 21/25 (84%) | -9 (-28 to +3) | 0.156 |  |
+> | `test_bot::test_answer[opening-hours]` [my-model] | 68/75 (91%) | 12/25 (48%) | -43 (-61 to -22) | <0.001 | **dropped** |
+> | `test_bot::test_answer[refund]` [my-model] | 70/75 (93%) | 21/25 (84%) | -9 (-28 to +3) | 0.156 |  |
 
-(simulated data.) `roaming` went from 93% to 84% and is still not called a drop: with 25 answers, a difference like that is often just luck.
+(simulated data.) `refund` went from 93% to 84% and is still not called a drop: with 25 answers, a difference like that is often just luck.
 
 - **Baseline:** the newest 20 recorded runs of the same `env` (`--last` on the command line). With no history yet, the first run passes.
 - **Method:** Fisher's exact test per test, and an exact stratified test for all tests together, which finds a small drop spread over many questions even if each is asked only once per run. If nothing changed and results are independent, the chance of any false alarm in a run is at most 5%.
@@ -171,6 +171,8 @@ Any test runner that writes JUnit XML works (pytest `--junitxml`, Maven Surefire
 ## Known limits
 
 - `scan` has been tried on fourteen large projects. In December 2026 we checked by hand the top finding of the five with the most flakes: all five jobs really failed and then passed on the same commit, but only two findings pointed to something the project could fix (a test that times out, a download that GitHub refused). The other three were machines that went away and a package server that did not answer. The action and the reports on single tests have been tried on this repository's own CI and on simulated data only.
+- `analyze` holds the whole history in memory: a million results (500 runs of 2,000 tests) take about 10 seconds and 1 GB. For larger test suites set `keep-runs` lower.
+- Tests that a report does not tell apart count as one. The reporter of Node.js, for example, writes no group or file names into the test's name.
 - A test that fails only when others run before it is reported as flaky; flaplog does not look for the cause.
 - "Five or more tests together" as the sign of a shared cause is a rule of thumb.
 - `compare` treats results as independent. A hosted model that is better on some days than on others, or an outage, can look like a drop. Checking every run at 5% also means a false alarm now and then, and re-running until it passes defeats the check.

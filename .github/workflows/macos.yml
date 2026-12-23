@@ -1,0 +1,30 @@
+name: macOS
+
+# Not part of CI: GitHub sometimes has no Mac for days, and then every change would wait.
+on:
+  schedule:
+    - cron: "37 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[test]"
+      - run: pytest -q
+      - uses: ./
+        id: flaplog
+        with:
+          junit: tests/**/run1.xml tests/**/letters.xml
+          env: macos
+          record: "false"
+      - run: |
+          grep "tests.test_api::test_timeout" "${{ steps.flaplog.outputs.report }}"
+          grep -F "test_greets[✓ 你好]" "${{ steps.flaplog.outputs.report }}"

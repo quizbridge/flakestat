@@ -86,7 +86,7 @@ permissions:
 
 steps:
   - run: pytest --junitxml=reports/junit.xml
-  - uses: tarisoy/flaplog@v0.2.0
+  - uses: tarisoy/flaplog@v0.3.0
     if: always()                       # record failures too
     with:
       junit: reports/*.xml
@@ -118,7 +118,7 @@ A test that asks a model a question will not pass every time, so "failed" says l
   - run: pip install pytest-repeat
   - run: pytest tests/llm --count 25 --junitxml=reports/llm.xml
     continue-on-error: true            # single failures are expected; flaplog decides
-  - uses: tarisoy/flaplog@v0.2.0
+  - uses: tarisoy/flaplog@v0.3.0
     with:
       junit: reports/llm.xml
       env: my-model                    # results of different models are never mixed

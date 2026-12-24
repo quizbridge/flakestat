@@ -2,9 +2,11 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.3.0
 
 Found by going through the whole program again with input as it really arrives.
+
+If you read the JSON of `analyze`: `ci95` can be null now, `unclear_failures` is new, and so is the verdict `gone`.
 
 - Fixed: on Windows, one test name with a letter outside the system's code page (`test_greets[✓ 你好]`) failed the action's step, and "–" was unreadable in the job summary. Redirected output is UTF-8 now.
 - Fixed: terminal colours in an error message made the whole report unreadable, so the failures in it were lost. The JUnit reporter of Node.js writes such files.
